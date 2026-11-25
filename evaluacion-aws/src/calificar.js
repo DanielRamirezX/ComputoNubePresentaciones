@@ -43,6 +43,31 @@ export const hayRubrica = (labId) => RUBRICAS.has(labId);
 /** Le pone a cada punto de la rúbrica dónde repasarlo (también a entregas viejas). */
 export const conRepaso = (labId, resultado) => anotarRepaso(resultado, RUBRICAS.get(labId)?.repaso);
 
+/**
+ * Le pone `como` (cómo se resolvía, con la ruta de la consola) a cada punto NO
+ * cumplido, si la rúbrica exporta COMO (los simulacros del examen final,
+ * SIMULADOR.md §6.7). Los cumplidos no lo llevan. Solo se usa en el resultado
+ * de una entrega con retro completa (y al terminar un intento): nunca en
+ * «Revisar mi avance», en el asistente ni en el avance del panel. Una entrega
+ * vieja o restaurada sin checks pasa igual. No cambia el resultado original.
+ */
+export function conComo(labId, resultado) {
+  const mapa = RUBRICAS.get(labId)?.como ?? {};
+  if (!Array.isArray(resultado?.tareas) || !Object.keys(mapa).length) return resultado;
+  const textoDe = (t, c) => {
+    const v = Object.hasOwn(mapa, `${t.id}/${c?.id}`) ? mapa[`${t.id}/${c.id}`] : null;
+    return typeof v === 'string' && v.trim() ? v : null;
+  };
+  return {
+    ...resultado,
+    tareas: resultado.tareas.map((t) =>
+      Array.isArray(t?.checks)
+        ? { ...t, checks: t.checks.map((c) => (c && c.ok !== true && textoDe(t, c) ? { ...c, como: textoDe(t, c) } : c)) }
+        : t
+    )
+  };
+}
+
 /** Los datos del laboratorio de un alumno (rangos, sufijo, su IP…). */
 export const datosDe = (identidad) => datosAlumno({ nombre: identidad?.nombre ?? '', matricula: identidad?.matricula ?? '' });
 

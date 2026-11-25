@@ -19,7 +19,22 @@
 //    hecho en la cuenta inicial y todo «listo» en la solución revisada, y sus
 //    `hecho` no mutan ni lanzan, ni siquiera con una cuenta sin las colecciones
 //    de las extensiones. Antes, una prueba corta del motor (public/arquitectura.js).
+//  - en un simulacro del examen final (tipo 'simulacro', SIMULADOR.md §6.7):
+//    sin pistas («pistas: false» y ninguna tarea con `pista`), con diagrama,
+//    COMO con una entrada por cada check (y ninguna de más), y ningún texto o
+//    retro de check con receta («→», «clic», «pestaña», «botón», «menú»), ni
+//    en el enunciado de las tareas, ni en la historia, ni en el código de la
+//    rúbrica fuera de COMO y de los comentarios (las retros de la cuenta a
+//    medias). Antes, un autoexamen con un laboratorio y una rúbrica falsos que
+//    rompen cada regla.
+//  - los escenarios (alternativas y errores comunes): los de los laboratorios
+//    de octubre viven aquí (ESCENARIOS); los de cada simulacro del examen
+//    final, en su propio archivo src/rubricas/escenarios/<lab>.js (la forma
+//    está en la cabecera de esos archivos), y además pasan por la regla de
+//    recetas: ningún texto ni retro de esas cuentas a medias trae «→», «clic»,
+//    «pestaña», «botón» o «menú».
 
+import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import { estadosDe, piezasDe, resumenDe, svgArquitectura, validarArquitectura } from '../../public/arquitectura.js';
@@ -341,6 +356,54 @@ const CASOS_B = [
 
 const ESCENARIOS = { 'simulacro-1': [construir1, CASOS_1], 'simulacro-2': [construir2, CASOS_2], bimestral: [construirB, CASOS_B] };
 
+/* ========================== escenarios de los simulacros del examen final */
+
+// Cada simulacro (tipo 'simulacro') trae sus escenarios en su propio archivo,
+// src/rubricas/escenarios/<lab>.js, que exporta `CASOS` y, si quiere, su propio
+// `construir(d, o)`; así cada simulacro edita solo su archivo y nadie más toca
+// este. La forma (y los campos que se agregaron para ellos: `desde`,
+// `cambiar`, `obtenidos` y `exacto`) está en la cabecera de esos archivos. Sin
+// `construir` propio, el caso parte de `solucion(d, o)` de su rúbrica (o de la
+// cuenta inicial con `desde: 'inicial'`). Un archivo que falta no corre nada;
+// uno que no carga o con otra forma es un problema. Esos archivos no deben
+// importar este (la carga es con await: se quedaría esperando a sí mismo).
+const problemasEscenarios = [];
+const FORMA_CASO = new Set(['nombre', 'desde', 'o', 'cambiar', 'obtenidos', 'minimo', 'maximo', 'fallan', 'exacto', 'pasan', 'retro']);
+for (const lab of new Set(EVALUACIONES.filter((ev) => tipoDe(ev) === 'simulacro' && ev.lab).map((ev) => ev.lab))) {
+  const archivo = new URL(`./escenarios/${lab}.js`, import.meta.url);
+  if (!existsSync(archivo)) continue;
+  const donde = `src/rubricas/escenarios/${lab}.js`;
+  try {
+    const m = await import(archivo.href);
+    if (!Array.isArray(m.CASOS)) throw new Error('no exporta CASOS como lista (un marcador exporta «CASOS = []»)');
+    if (m.construir !== undefined && typeof m.construir !== 'function') throw new Error('su «construir» no es una función');
+    m.CASOS.forEach((caso, i) => {
+      const quien = `${donde}, caso ${i + 1}${caso?.nombre ? ` «${caso.nombre}»` : ''}`;
+      if (!caso || typeof caso.nombre !== 'string' || !caso.nombre.trim()) problemasEscenarios.push(`${quien}: falta «nombre»`);
+      for (const k of Object.keys(caso ?? {})) if (!FORMA_CASO.has(k)) problemasEscenarios.push(`${quien}: el campo «${k}» no existe (son ${[...FORMA_CASO].join(', ')})`);
+      if (caso?.desde !== undefined && !['solucion', 'inicial'].includes(caso.desde)) problemasEscenarios.push(`${quien}: «desde» es 'solucion' o 'inicial'`);
+      if (caso?.desde !== undefined && m.construir) problemasEscenarios.push(`${quien}: «desde» solo vale sin «construir» propio`);
+      if (caso?.cambiar !== undefined && typeof caso.cambiar !== 'function') problemasEscenarios.push(`${quien}: «cambiar» no es una función`);
+      if (caso?.exacto && !Array.isArray(caso.fallan)) problemasEscenarios.push(`${quien}: «exacto» necesita la lista «fallan» (vacía si no falla nada)`);
+    });
+    ESCENARIOS[lab] = [m.construir ?? null, m.CASOS];
+  } catch (err) {
+    problemasEscenarios.push(`${donde}: no pude cargar sus escenarios: ${err.message}`);
+  }
+}
+
+/**
+ * El estado de un caso: el `construir` del laboratorio o, sin él (los
+ * simulacros que no traen el suyo), la solución de su rúbrica con las banderas
+ * `o` o la cuenta inicial; luego `cambiar`, si el caso lo trae.
+ */
+function estadoDeCaso(construir, rubrica, LAB, d, caso) {
+  const o = caso.o ?? {};
+  const e = construir ? construir(d, o) : caso.desde === 'inicial' ? LAB.estadoInicial(d) : rubrica.solucion(d, o);
+  if (caso.cambiar) caso.cambiar(e, d, o);
+  return porJson(e);
+}
+
 /* =========================================================== revisar */
 
 const SOSPECHOSO = /\bundefined\b|\bnull\b|\[object Object\]|NaN/;
@@ -553,23 +616,207 @@ function verificarDiagrama(id, LAB, d, quien, { sol, rSol, ini, rIni }, problema
   }
 }
 
+/* ===================================== los simulacros del examen final (§6.7) */
+
+// Una receta de clics: la flecha de una ruta de la consola o esas palabras
+// (sin distinguir mayúsculas ni acentos). Van en COMO, nunca en la retro.
+const RECETA = /→|\b(clics?|clicks?|pestanas?|boton(es)?|menus?)\b/;
+const sinAcentos = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** La parte del texto que suena a receta («→», «clic», «pestaña»…), o null. */
+export const recetaEn = (texto) => sinAcentos(texto).match(RECETA)?.[0] ?? null;
+
+/** El texto visible de un HTML (la flecha escrita como entidad también cuenta). */
+const textoPlano = (html) =>
+  String(html ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&rarr;|&#8594;|&#x2192;/gi, '→');
+
+// Borra un trozo sin mover los números de renglón (deja solo sus saltos).
+const enBlanco = (m) => m.replace(/[^\n]/g, '');
+
+/**
+ * Los renglones del código fuente de una rúbrica que traen una receta FUERA de
+ * COMO y de los comentarios: así se atrapan también las retros que solo salen
+ * con la cuenta a medias (algo creado pero mal configurado), que la revisión
+ * con la cuenta inicial y la solución nunca ve. COMO se reconoce escrito como
+ * `export const COMO = { … };` con la llave de cierre al principio del renglón.
+ * Devuelve [{ renglon, receta, codigo }].
+ */
+export function recetasEnFuente(fuente) {
+  const limpio = String(fuente ?? '')
+    .replace(/export\s+const\s+COMO\s*=\s*\{[\s\S]*?\n\}\s*;?/, enBlanco)
+    .replace(/\/\*[\s\S]*?\*\//g, enBlanco);
+  const hallados = [];
+  limpio.split(/\r?\n/).forEach((l, i) => {
+    if (/^\s*\/\//.test(l)) return;
+    const receta = recetaEn(l.replace(/(^|\s)\/\/.*$/, ''));
+    if (receta) hallados.push({ renglon: i + 1, receta, codigo: l.trim().slice(0, 120) });
+  });
+  return hallados;
+}
+
+/**
+ * Las reglas de un laboratorio de tipo 'simulacro': sin pistas, con diagrama,
+ * enunciado sin pasos, COMO completo y exacto, y retro de diagnóstico (sin
+ * receta). `rubrica` es la entrada de RUBRICAS ({ revisar, solucion, como });
+ * `fuente`, el código de la rúbrica (para las retros de la cuenta a medias).
+ * Un marcador nunca llega aquí: RUBRICAS y LABS no lo registran. Devuelve la
+ * lista de problemas.
+ */
+export function revisarSimulacro(id, LAB, rubrica, alumnos = ALUMNOS, fuente = null) {
+  const problemas = [];
+  if (LAB.pistas !== false) problemas.push(`${id}: es un simulacro del examen final y no lleva «pistas: false» (sin «¿Dónde se hace?»)`);
+  if (typeof LAB.arquitectura !== 'function') problemas.push(`${id}: es un simulacro del examen final y no tiene el diagrama de arquitectura (LAB.arquitectura es obligatorio)`);
+  const recetaHistoria = recetaEn(textoPlano(LAB.historia));
+  if (recetaHistoria) problemas.push(`${id}: la historia trae una receta («${recetaHistoria}»); en un simulacro el caso dice qué se necesita, no los pasos`);
+  if (fuente !== null) {
+    for (const h of recetasEnFuente(fuente)) {
+      problemas.push(`${id}.js:${h.renglon}: hay una receta («${h.receta}») fuera de COMO; en un simulacro la retro es diagnóstico (si es COMO, ciérralo con «};» al principio del renglón): ${h.codigo}`);
+    }
+  }
+  const como = rubrica.como && typeof rubrica.como === 'object' ? rubrica.como : {};
+  const claves = new Set();
+  const conPista = new Set();
+  const vistas = new Set();
+  for (const alumno of alumnos) {
+    const quien = alumno.matricula || alumno.nombre;
+    try {
+      const d = datosAlumno(alumno);
+      for (const t of LAB.tareas(d)) {
+        if (t.pista) conPista.add(t.id);
+        const receta = recetaEn(`${textoPlano(t.titulo)} ${textoPlano(t.html)}`);
+        if (receta && !vistas.has(`${t.id}:enunciado`)) {
+          vistas.add(`${t.id}:enunciado`);
+          problemas.push(`${id}/${t.id}: el enunciado trae una receta («${receta}»); en un simulacro la tarea pide el resultado, no los pasos (una acción del simulador se nombra sin «botón» ni «pestaña»)`);
+        }
+      }
+      for (const [cuando, cuenta] of [['cuenta inicial', LAB.estadoInicial(d)], ['solución', rubrica.solucion(d)]]) {
+        const r = rubrica.revisar(porJson(cuenta), d);
+        for (const t of r.tareas ?? []) {
+          for (const c of t.checks ?? []) {
+            const k = `${t.id}/${c.id}`;
+            claves.add(k);
+            for (const campo of ['texto', 'retro']) {
+              const receta = recetaEn(c[campo]);
+              if (!receta || vistas.has(`${k}:${campo}`)) continue;
+              vistas.add(`${k}:${campo}`);
+              problemas.push(`${id}/${quien} (${cuando}) ${k}: su ${campo} trae una receta («${receta}»); en un simulacro la retro es diagnóstico y cómo se hace va en COMO: ${c[campo]}`);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      problemas.push(`${id}/${quien}: no pude revisar las reglas del simulacro: ${err.message}`);
+    }
+  }
+  for (const t of conPista) problemas.push(`${id}/${t}: la tarea trae pista; un simulacro del examen final no lleva «¿Dónde se hace?»`);
+  for (const k of claves) if (!(typeof como[k] === 'string' && como[k].trim())) problemas.push(`${id}: el check ${k} no tiene entrada en COMO (cómo se resolvía, para después de entregar)`);
+  for (const k of Object.keys(como)) if (!claves.has(k)) problemas.push(`${id}: COMO['${k}'] no es ningún check de la rúbrica`);
+  return problemas;
+}
+
+/** Autoexamen de revisarSimulacro: un laboratorio y una rúbrica falsos que rompen cada regla. */
+function probarReglasSimulacro() {
+  const problemas = [];
+  const mal = (m) => problemas.push(`reglas del simulacro: ${m}`);
+
+  const casos = [['Haz clic en Create', 'clic'], ['En la Pestaña Rules', 'pestana'], ['el BOTÓN naranja', 'boton'], ['Abre los Menús', 'menus'], ['VPC → Subnets', '→'], ['Un ciclo de vida cíclico', null], ['La subred no tiene ruta a internet', null]];
+  for (const [texto, esperado] of casos) if (recetaEn(texto) !== esperado) mal(`recetaEn(«${texto}») dio ${recetaEn(texto)}, se esperaba ${esperado}`);
+
+  const tarea = (id, extra = {}) => ({ id, titulo: `Tarea ${id}`, puntos: 50, html: '<p>Monta la pieza.</p>', ...extra });
+  const tareas = (e, retros) => [
+    { id: 'red', titulo: 'Red', puntos: 50, obtenidos: e.hecho ? 50 : 0, checks: [{ id: 'vpc', texto: 'Hay una red propia', puntos: 50, ok: Boolean(e.hecho), retro: e.hecho ? 'Tu red tiene el rango del caso.' : retros.vpc }] },
+    { id: 'web', titulo: 'Web', puntos: 50, obtenidos: e.hecho ? 50 : 0, checks: [{ id: 'alb', texto: 'Un balanceador reparte el tráfico', puntos: 50, ok: Boolean(e.hecho), retro: e.hecho ? 'El balanceador ya reparte.' : 'No se ve ningún balanceador en la cuenta.' }] }
+  ];
+  const revisarCon = (retros) => (e) => ({ obtenidos: e.hecho ? 100 : 0, total: 100, tareas: tareas(e, retros) });
+
+  // El código fuente de una rúbrica: COMO y los comentarios pueden traer
+  // recetas; una retro que solo sale con la cuenta a medias, no.
+  const fuenteBien = [
+    '// Con la cuenta a medias: VPC → Subnets (en un comentario sí se vale)',
+    '/* Un bloque con la pestaña Inbound rules',
+    '   también se vale */',
+    "const retroSg = 'El grupo no deja pasar la web.'; // revisa la pestaña Inbound",
+    'export const COMO = {',
+    "  'red/vpc': 'En VPC → Your VPCs → Create VPC, haz clic en el botón naranja.',",
+    "  'web/alb': 'En EC2 → Load Balancers, botón Create.'",
+    '};',
+    'export const REPASO = {};'
+  ].join('\r\n');
+  const fuenteRota = `${fuenteBien}\r\nconst intermedia = 'Cámbiala en la pestaña Inbound rules.';\r\n`;
+
+  const roto = {
+    lab: {
+      id: 'falso',
+      titulo: 'Falso',
+      historia: '<p>Para empezar, abre VPC &rarr; Your VPCs.</p>',
+      pistas: true,
+      estadoInicial: () => ({}),
+      tareas: () => [tarea('red', { pista: 'VPC → Your VPCs' }), tarea('web', { html: '<p>Míralo en su <strong>pestaña</strong> Activity.</p>' })]
+    },
+    rubrica: {
+      revisar: revisarCon({ vpc: 'Abre VPC → Your VPCs y crea la red.' }),
+      solucion: () => ({ hecho: true }),
+      como: { 'red/vpc': 'En VPC → Your VPCs → Create VPC, haz clic en el botón naranja.', 'web/no-existe': 'Sobra.' }
+    }
+  };
+  const r = revisarSimulacro('falso', roto.lab, roto.rubrica, ALUMNOS.slice(0, 2), fuenteRota).join(' | ');
+  const esperados = [
+    ['la pista', 'falso/red: la tarea trae pista'],
+    ['que no lleva «pistas: false»', 'no lleva «pistas: false»'],
+    ['que le falta el diagrama', 'no tiene el diagrama'],
+    ['la entrada de COMO que falta', 'el check web/alb no tiene entrada en COMO'],
+    ['la clave de COMO que no existe', "COMO['web/no-existe']"],
+    ['el «→» de una retro', 'red/vpc: su retro trae una receta («→»)'],
+    ['la receta del enunciado', 'falso/web: el enunciado trae una receta («pestana»)'],
+    ['la receta de la historia', 'falso: la historia trae una receta («→»)'],
+    ['la retro que solo sale con la cuenta a medias', 'falso.js:10: hay una receta («pestana») fuera de COMO']
+  ];
+  for (const [que, texto] of esperados) if (!r.includes(texto)) mal(`con un laboratorio falso, revisarSimulacro no reportó ${que}: ${r || '(nada)'}`);
+  if (r.includes('red/vpc no tiene entrada') || r.includes('COMO[\'red/vpc\']')) mal('revisarSimulacro se quejó de una entrada de COMO que sí está bien (las recetas sí pueden ir en COMO)');
+  if (/falso\.js:[1-9]:/.test(r)) mal(`revisarSimulacro se quejó de una receta en COMO o en un comentario (ahí sí se valen): ${r}`);
+
+  // Uno bien hecho no da nada (las recetas en COMO y en los comentarios están permitidas).
+  const bien = revisarSimulacro(
+    'bueno',
+    { ...roto.lab, historia: '<p>Una tienda necesita su red.</p>', pistas: false, arquitectura: () => ({}), tareas: () => [tarea('red'), tarea('web')] },
+    { ...roto.rubrica, revisar: revisarCon({ vpc: 'Tu cuenta no tiene ninguna red propia con el rango del caso.' }), como: { 'red/vpc': roto.rubrica.como['red/vpc'], 'web/alb': 'En EC2 → Load Balancers, botón Create.' } },
+    ALUMNOS.slice(0, 2),
+    fuenteBien
+  );
+  if (bien.length) mal(`un simulacro falso bien hecho da problemas: ${bien.join(' | ')}`);
+  return problemas;
+}
+
 /**
  * Corre todas las pruebas. Devuelve la lista de problemas (vacía si todo
  * está bien). `registrar` recibe líneas informativas (opcional).
  */
 export function verificarLabs({ registrar = () => {} } = {}) {
-  const problemas = probarMotorArquitectura();
+  const problemas = [...probarMotorArquitectura(), ...probarReglasSimulacro(), ...problemasEscenarios];
   for (const [id, rubrica] of RUBRICAS) {
     const LAB = LABS.get(id);
     if (!LAB) {
       problemas.push(`${id}: hay rúbrica pero no laboratorio público`);
       continue;
     }
-    const tipo = TIPOS[tipoDe(EVALUACIONES.find((ev) => ev.lab === id))];
+    const tipoId = tipoDe(EVALUACIONES.find((ev) => ev.lab === id));
+    const tipo = TIPOS[tipoId];
     const [minTareas, maxTareas] = tipo.tareas;
     if (!(LAB.minutos > 0 && LAB.minutos <= tipo.minutos)) problemas.push(`${id}: dura ${LAB.minutos} minutos (máximo ${tipo.minutos})`);
     if (!LAB.titulo || !LAB.historia) problemas.push(`${id}: falta título o historia`);
+    if (tipoId === 'simulacro') {
+      let fuente = null;
+      try {
+        fuente = readFileSync(new URL(`./${id}.js`, import.meta.url), 'utf8');
+      } catch (err) {
+        problemas.push(`${id}: no pude leer el código de su rúbrica (src/rubricas/${id}.js) para buscar recetas: ${err.message}`);
+      }
+      problemas.push(...revisarSimulacro(id, LAB, rubrica, ALUMNOS, fuente));
+    }
     const iniciales = [];
+    const recetasVistas = new Set(); // una sola queja por caso, check y campo (no una por alumno)
 
     for (const alumno of ALUMNOS) {
       const quien = alumno.matricula || alumno.nombre;
@@ -615,11 +862,31 @@ export function verificarLabs({ registrar = () => {} } = {}) {
         // Alternativas y errores comunes
         const [construir, casos] = ESCENARIOS[id] ?? [null, []];
         for (const caso of casos) {
-          const e = porJson(construir(d, caso.o));
+          const e = estadoDeCaso(construir, rubrica, LAB, d, caso);
           const r = rubrica.revisar(e, d);
           const m = mapa(r);
           revisarForma(id, quien, caso.nombre, r, problemas);
           const etiqueta = `${id}/${quien} «${caso.nombre}»`;
+          if (caso.obtenidos !== undefined && r.obtenidos !== caso.obtenidos) {
+            const fallan = [...m].filter(([, c]) => !c.ok).map(([k]) => k);
+            problemas.push(`${etiqueta}: da ${r.obtenidos}, se esperaba exactamente ${caso.obtenidos}. Fallan: ${fallan.join(', ') || 'ninguno'}`);
+          }
+          if (caso.exacto) {
+            const sobran = [...m].filter(([k, c]) => !c.ok && !caso.fallan.includes(k)).map(([k, c]) => `${k}: ${c.retro}`);
+            if (sobran.length) problemas.push(`${etiqueta}: fallan también checks que no están en «fallan»: ${sobran.join(' | ')}`);
+          }
+          if (tipoId === 'simulacro') {
+            // Las cuentas a medias de un simulacro: la retro es diagnóstico, nunca receta (SIMULADOR.md §6.7).
+            for (const [k, c] of m) {
+              for (const campo of ['texto', 'retro']) {
+                const receta = recetaEn(c[campo]);
+                const clave = `${caso.nombre}\n${k}\n${campo}`;
+                if (!receta || recetasVistas.has(clave)) continue;
+                recetasVistas.add(clave);
+                problemas.push(`${etiqueta} ${k}: su ${campo} trae una receta («${receta}»); en un simulacro la retro es diagnóstico y cómo se hace va en COMO: ${c[campo]}`);
+              }
+            }
+          }
           if (caso.minimo !== undefined && r.obtenidos < caso.minimo) {
             const fallan = [...m].filter(([, c]) => !c.ok).map(([k, c]) => `${k}: ${c.retro}`);
             problemas.push(`${etiqueta}: da ${r.obtenidos}, se esperaba al menos ${caso.minimo}. Fallan: ${fallan.join(' | ')}`);

@@ -78,8 +78,22 @@ export const CURSO = {
           // El simulador va primero: su sección sale antes que «Evaluación».
           titulo: 'Simulador AWS',
           etiqueta: 'Práctica libre',
-          resumen: 'Tu propia cuenta de AWS para practicar sin miedo: aquí sí puedes crear bases de datos, balanceadores, alarmas y todo lo que en DataCamp sale negado. Trae ideas de retos y los laboratorios de las sesiones 5, 6 y 7, que se califican solos.',
+          resumen: 'Tu propia cuenta de AWS para practicar sin miedo: aquí sí puedes crear bases de datos, balanceadores, alarmas y todo lo que en DataCamp sale negado. Trae ideas de retos, los laboratorios de las sesiones 5, 6 y 7, las prácticas integradoras y los simulacros del examen final, que se califican solos.',
           ruta: '#/simulador',
+          seccion: 'Simulador AWS'
+        },
+        {
+          titulo: 'Simulacro final 1',
+          etiqueta: 'Ensayo del examen final',
+          resumen: 'Agroservicios El Surco lleva su portal a AWS: armas el caso completo en 60 minutos, sin pistas, con un asistente que te orienta sin darte la respuesta y el diagrama de lo que vas montando; tu docente lo abre en clase.',
+          ruta: '#/simulacro-final-1',
+          seccion: 'Simulador AWS'
+        },
+        {
+          titulo: 'Simulacro final 2',
+          etiqueta: 'Ensayo del examen final',
+          resumen: 'La cooperativa Marea Alta termina su mudanza a AWS: otro caso completo en 60 minutos, sin pistas, con un asistente que te orienta sin darte la respuesta y el diagrama de lo que vas montando; tu docente lo abre en clase.',
+          ruta: '#/simulacro-final-2',
           seccion: 'Simulador AWS'
         },
         {

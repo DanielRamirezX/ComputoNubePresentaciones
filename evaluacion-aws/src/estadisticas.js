@@ -17,7 +17,7 @@ const RANGOS = [
 
 export const pct = (parte, total) => (total === 0 ? 0 : Math.round((parte / total) * 1000) / 10);
 
-function mediana(valores) {
+export function mediana(valores) {
   if (valores.length === 0) return 0;
   const v = [...valores].sort((a, b) => a - b);
   const m = Math.floor(v.length / 2);
@@ -129,6 +129,44 @@ export function textoDelGrupo(textos) {
   const veces = new Map();
   for (const t of textos) veces.set(t, (veces.get(t) ?? 0) + 1);
   return [...veces.entries()].sort((a, b) => b[1] - a[1])[0][0];
+}
+
+/**
+ * El comparativo de los simulacros del examen final (SIMULADOR.md §6.7), para
+ * promediarlos. `evaluaciones` son [{ id, minutos }] en orden; `alumnos`,
+ * [{ entregas: { [evId]: null | { porcentaje, minutos } }, promedio }] (el
+ * promedio es null si le falta alguno). Devuelve, por simulacro, cuántos
+ * entregaron, promedio, mediana, aprobados, la mediana de minutos y cuántos
+ * terminaron en tiempo; y entre quienes entregaron todos: cuántos son, su
+ * promedio combinado y la diferencia entre el último simulacro y el primero.
+ */
+export function resumirSimulacros(evaluaciones, alumnos) {
+  const redondo = (x) => Math.round(x * 10) / 10;
+  const promedioDe = (v) => (v.length ? redondo(v.reduce((a, b) => a + b, 0) / v.length) : null);
+  const porEvaluacion = {};
+  for (const ev of evaluaciones) {
+    const entregas = alumnos.map((a) => a.entregas?.[ev.id]).filter(Boolean);
+    const { entregadas, promedio, mediana: med, aprobados } = resumen(entregas.map((e) => e.porcentaje));
+    const minutos = entregas.map((e) => e.minutos).filter((m) => typeof m === 'number' && Number.isFinite(m));
+    porEvaluacion[ev.id] = {
+      entregadas,
+      promedio,
+      mediana: med,
+      aprobados,
+      minutosMediana: minutos.length ? redondo(mediana(minutos)) : null,
+      enTiempo: Number(ev.minutos) > 0 ? minutos.filter((m) => m <= ev.minutos).length : 0
+    };
+  }
+  const conTodos = alumnos.filter((a) => typeof a.promedio === 'number');
+  const primero = evaluaciones[0];
+  const ultimo = evaluaciones.at(-1);
+  const delSimulacro = (ev) => promedioDe(conTodos.map((a) => a.entregas[ev.id].porcentaje));
+  return {
+    porEvaluacion,
+    conTodos: conTodos.length,
+    promedioCombinado: promedioDe(conTodos.map((a) => a.promedio)),
+    diferencia: conTodos.length && evaluaciones.length > 1 ? redondo(delSimulacro(ultimo) - delSimulacro(primero)) : null
+  };
 }
 
 /**

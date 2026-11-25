@@ -297,10 +297,12 @@ code { font-family: var(--mono); font-size: .92em; background: var(--marino-suav
 @keyframes latir { 50% { opacity: .25; } }
 
 /* Cada tipo con su color arriba de la tarjeta: el laboratorio de sesión en
-   naranja, la práctica integradora en azul pizarra y el final con doble raya. */
+   naranja, la práctica integradora en azul pizarra, el final con doble raya
+   y el simulacro del final (un ensayo) con raya punteada naranja oscuro. */
 .tarjeta-ev--laboratorio { border-top-color: var(--naranja); }
 .tarjeta-ev--practica { border-top-color: var(--marino-3); }
 .tarjeta-ev--final { border-top: 10px double var(--naranja); }
+.tarjeta-ev--simulacro { border-top: 10px dashed var(--naranja-texto); }
 .tarjeta-ev__progreso { width: 100%; height: 7px; }
 
 /* Los grupos del inicio y del simulador: un título con raya y su explicación. */
@@ -465,6 +467,8 @@ a.idea:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--nar
 .espera h1 { margin-top: 10px; }
 
 .reglas { display: grid; gap: 10px; margin: 0 0 24px; padding: 20px 20px 20px 40px; }
+/* El primer renglón de un simulacro del final: es un ensayo, sin pasos ni pistas. */
+.reglas__ensayo { margin-left: -20px; padding: 9px 12px 9px 16px; border-left: 4px solid var(--naranja); border-radius: 0 9px 9px 0; background: var(--naranja-suave); list-style: none; }
 
 /* Antes de empezar un laboratorio: «¿ya lo habías empezado? Carga tu avance». */
 .trae-avance { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 18px; padding: 14px 16px; border: 2px dashed var(--linea); border-radius: 12px; }
@@ -916,6 +920,9 @@ a.idea:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--nar
 .check__texto { margin: 0; font-weight: 700; }
 .check__puntos { color: var(--gris); font-family: var(--mono); font-size: .82rem; font-weight: 600; white-space: nowrap; }
 .check__retro { margin: 3px 0 0; font-size: .93rem; }
+/* En un simulacro del final, al entregar: cómo se resolvía el punto que faltó. */
+.check__como { margin: 8px 0 0; padding: 7px 10px; border-left: 3px solid var(--marino-3); border-radius: 0 8px 8px 0; background: var(--marino-suave); font-size: .9rem; overflow-wrap: anywhere; }
+.check__como strong { color: var(--marino-3); }
 
 /* «Repásalo en»: dónde está ese tema en la Ruta AWS. */
 .repaso { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 7px 10px; border-radius: 8px; background: var(--naranja-suave); font-size: .9rem; }

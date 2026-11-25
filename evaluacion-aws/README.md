@@ -45,6 +45,10 @@ con cuatro bloques (el diseño completo está en `SIMULADOR.md`):
 3. **Prácticas integradoras** (`practica-1` … `practica-5`, sesiones 9 a 13).
 4. **Examen final** (`final`): solo aparece cuando lo abres.
 
+Antes de todo eso, el primer grupo es el de los **simulacros del examen
+final** (`simulacro-final-1`, algo difícil, y `simulacro-final-2`, fácil; ver
+abajo). Siempre se ve, con candado mientras está cerrado.
+
 Cada entrada de `src/evaluaciones.js` tiene un **`tipo`** que decide cómo se
 comporta:
 
@@ -53,6 +57,7 @@ comporta:
 | `evaluacion` | `simulacro-1`, `simulacro-2`, `bimestral` | como en octubre | 60 | 4 a 6 | como en octubre |
 | `laboratorio` | `lab-s5`, `lab-s6`, `lab-s7` | **sí** (solo práctica) | 55 | 4 a 7 + bono | queda como evidencia; después, «Intentar de nuevo» |
 | `practica` | `practica-1` … `practica-5` | no: la abres en clase | 100 | 5 a 9 + bono | una entrega y luego intentos; asistente opcional (10 preguntas) |
+| `simulacro` | `simulacro-final-1`, `simulacro-final-2` | no: lo abres en clase | 60 (solo práctica) | 4 a 8 + bono | cuenta la primera entrega y luego intentos; sin pistas, con diagrama, «Revisar mi avance» y el asistente como guía (10 preguntas) |
 | `final` | `final` | no | teórica 50 (8 casos × 5), práctica 60 | 5 a 8 + bono | una sola, sin intentos, sin «Revisar mi avance» y con solo la calificación al entregar (cámbialo a completa cuando todos terminen) |
 
 Mientras un laboratorio, una práctica o el banco del final no existan, su
@@ -89,6 +94,25 @@ ya existe en la cuenta y lo dice. Cada diagrama es `LAB.arquitectura(datos)` en
 laboratorio sin diagrama no muestra el botón. El contrato completo está en
 `SIMULADOR.md` §6.6; para ver un diagrama sin abrir la app:
 `npm run diagrama -- practica-1 --estado solucion --revision`.
+
+**Los simulacros del examen final (24 de noviembre de 2026).** Dos ensayos de
+60 minutos para promediarlos y armar un final justo: uno algo difícil y otro
+fácil. El alumno monta la infraestructura completa de un caso **sin la guía
+paso a paso**: sus tareas no traen «¿Dónde se hace?» y la retro de «Revisar mi
+avance» solo dice qué se ve en su cuenta y por qué no cumple, sin la ruta de
+clics. **Cómo se resolvía** cada punto (el `COMO` de su rúbrica) lo ve solo
+después de entregar, y solo en lo que no cumplió. Se conservan el botón
+«Arquitectura» y «Revisar mi avance». El **asistente** es un guía: le explica
+qué pide la tarea y qué concepto la resuelve, y le dice si va por buen camino,
+pero no le dice en qué pantalla ni con qué valores se hace. No hay «Descargar
+mi avance» (es un ensayo cronometrado). En el panel, el **comparativo de los
+simulacros** pone los dos lado a lado por alumno (porcentaje, minutos y
+promedio de los dos) con su CSV (`api/docente/simulacros` y
+`api/docente/simulacros.csv`). Los casos: el 1, «Agroservicios El Surco atiende
+la temporada de siembra» (cuenta casi vacía, siete tareas que dicen la
+necesidad y dejan deducir la opción); el 2, «Marea Alta recibe los pedidos de
+Cuaresma» (cuenta a medio terminar, cinco tareas que nombran el servicio y la
+opción). Detalle en `SIMULADOR.md` §6.7.
 
 En el panel, el selector agrupa por tipo y trae **«Resumen del simulador»**:
 todos los laboratorios, prácticas y el final en una tabla (abierto o cerrado,
@@ -168,6 +192,9 @@ nada. Los datos se guardan en `data/` o en `DATA_DIR`.
 - cada opción tiene su retro;
 - en cada laboratorio, la solución da 100 y la cuenta inicial da casi 0, con
   los minutos y el número de tareas que pide su tipo;
+- en los simulacros del examen final: sin pistas, con diagrama, `COMO` con una
+  entrada por cada punto de la rúbrica y ninguna retro con receta («→»,
+  «clic», «pestaña», «botón», «menú»);
 - la rúbrica califica bien unos 30 escenarios de errores típicos para cinco alumnos distintos;
 - el catálogo de repaso (`src/repaso.js`) sale solo de la Ruta
   (`curso-aws-practitioner/public/contenido.js`) y las láminas que usan las

@@ -497,11 +497,12 @@ pública y `src/rubricas/<id>.js` para la rúbrica. Cada uno se registra en
 | `evaluacion` | `simulacro-1`, `simulacro-2`, `bimestral` (los de octubre, sin cambios) | como hoy | ≤ 60 | 4 a 6 | como hoy |
 | `laboratorio` | `lab-s5`, `lab-s6`, `lab-s7` | **sí**, solo práctica | ≤ 55 | 4 a 7 (+ bono) | se entrega como evidencia; después, «Intentar de nuevo» |
 | `practica` | `practica-1` … `practica-5` | no: el docente la abre en clase | ≤ 100 | 5 a 9 (+ bono) | una entrega y luego reintentos; pistas generales; asistente opcional (10 preguntas) |
+| `simulacro` | `simulacro-final-1` (algo difícil), `simulacro-final-2` (fácil) | no: el docente lo abre en clase | ≤ 60, solo práctica | 4 a 8 (+ bono) | cuenta la primera entrega y luego reintentos; **sin pistas**, diagrama obligatorio, «Revisar mi avance» con retro de diagnóstico, `COMO` solo al entregar, asistente en modo guía (10 preguntas); ver §6.7 |
 | `final` | `final` | no | teórica 50, práctica ≤ 60 | 5 a 8 (+ bono) | una entrega, sin reintentos, sin pistas, sin «Revisar mi avance» por omisión |
 
 ### 6.1 El apartado «Simulador AWS» (ruta `#/simulador` de evaluacion-aws)
 
-Es una página propia con cuatro bloques:
+Es una página propia con cinco bloques:
 
 1. **Consola libre**:
    - Una cuenta nueva (`cuentaNueva(datosAlumno(perfil))`), sin tareas ni
@@ -509,17 +510,20 @@ Es una página propia con cuatro bloques:
    - Botones «Reiniciar mi cuenta» y «Descargar / Cargar mi cuenta (JSON)».
    - Una tarjeta de «Ideas para practicar» con retos cortos sin calificar, en
      español.
-2. **Laboratorios de sesión**: tarjetas de `lab-s5`, `lab-s6` y `lab-s7`, con su
+2. **Simulacros del examen final**: `simulacro-final-1` y `-2`, siempre
+   visibles, con candado mientras están cerrados (§6.7).
+3. **Laboratorios de sesión**: tarjetas de `lab-s5`, `lab-s6` y `lab-s7`, con su
    estado (sin empezar, en curso con X de Y tareas, entregado con su
    calificación).
-3. **Prácticas integradoras**: `practica-1` … `practica-5`, con «Tu docente la
+4. **Prácticas integradoras**: `practica-1` … `practica-5`, con «Tu docente la
    abre en clase» si está cerrada.
-4. **Examen final**: aparece solo cuando el docente lo abre.
+5. **Examen final**: aparece solo cuando el docente lo abre.
 
 En la plataforma, el módulo `evaluacion` muestra una tarjeta **«Simulador AWS»**
 (`ruta: '#/simulador'`) en una sección propia, «Simulador AWS». Para eso
 `plataforma` debe aceptar `seccion` por acceso. Las tarjetas de los simulacros
-siguen en «Evaluación».
+de octubre (`simulacro-1`, `simulacro-2`) siguen en «Evaluación»; las de los
+simulacros del examen final van en «Simulador AWS» (§6.7).
 
 ### 6.2 La elección en la Ruta (`curso-aws-practitioner`)
 
@@ -844,6 +848,202 @@ vacía). Captura también a 760 px de ancho (`--window-size=760,1000`).
   puerto («HTTP 80», «80 solo del ALB», «3306 solo web»), el bono es el nodo
   «Hora pico» y las zonas dicen «Zona A / Zona B» (los detectores cuentan zonas
   distintas, no nombres de zona).
+
+### 6.7 Los simulacros del examen final (24 de noviembre de 2026)
+
+**Lo que pidió el docente:** trabajar dos simulacros del examen final, el 1
+algo difícil pero alcanzable en una hora y el 2 fácil e igualmente alcanzable
+en una hora, para promediarlos y armar un examen final justo para todos. En los
+dos se quita «¿Dónde se hace?» de las actividades; el asistente de IA se queda,
+pero como guía, sin dar la respuesta ni decir específicamente cómo completar la
+actividad; el botón «Arquitectura» y «Revisar mi avance» se conservan. El
+objetivo es aplicar los conocimientos completos creando la infraestructura,
+sin la guía paso a paso de las prácticas.
+
+**El tipo `simulacro`** (`src/evaluaciones.js`, base `SIMULACRO`):
+
+| id | lab | caso | dificultad |
+|---|---|---|---|
+| `simulacro-final-1` | `simulacro-final-1` | **Agroservicios El Surco atiende la temporada de siembra** (Ciudad Obregón). Cuenta casi vacía: un bucket heredado con el bloqueo público apagado y el tema de SNS de TI. 7 tareas (red 8, puertas 14, acceso 7, portal 28, pedidos 18, certificados 10, vigilancia 15) y un bono de 8 | algo difícil, 60 min: las tareas dicen la necesidad del negocio y nueve decisiones se deducen |
+| `simulacro-final-2` | `simulacro-final-2` | **Marea Alta recibe los pedidos de Cuaresma** (Ensenada). Cuenta a medio terminar: red, balanceador con su grupo de destino, tres grupos de seguridad (uno abierto de más), rol, DB subnet group y tema de SNS. 5 tareas (puertas 11, servidores 31, inventario 22, facturas 9, vigilancia 27) y un bono de 8 | fácil, 60 min: cada tarea nombra el servicio y la opción, nunca la ruta |
+
+Los dos comparten el mismo plano que el examen final (puertas encadenadas,
+cómputo que no se cae con balanceador y Auto Scaling, base MySQL Multi-AZ
+privada, un bucket protegido, alarma de CPU del grupo con aviso y presupuesto)
+y reconocen los recursos con los mismos detectores
+(`src/rubricas/simulacro-comun.js`, que no tiene ningún texto para el alumno).
+La dificultad solo cambia por cuánto viene hecho, cuántas piezas hay y cuánto
+se deduce: por eso el promedio de los dos sirve de referencia para el final.
+Cada simulacro trae sus escenarios de prueba en
+`src/rubricas/escenarios/<id>.js` (caminos válidos que dan 100 y errores
+típicos que pierden los puntos exactos); `npm run verificar` los corre.
+
+**Tiempos estimados** (un modelo de operaciones por pantalla, ±20 %; no son
+datos de alumnos). En el 1, un alumno preparado termina lo requerido en 39 a 45
+minutos y uno promedio completa cerca de dos tercios en la hora. En el 2, el
+preparado termina en 23 a 26 minutos y el promedio termina todo en 53 a 56. El
+dato real sale del comparativo del panel (`minutosMediana` y `enTiempo`).
+
+**Para rearmar el examen final con el promedio de los dos** (lo que dejó el
+diseño; el final actual, «Envíos Huasteca», no se tocó):
+
+- Con el mismo modelo, el final actual pide unos 34 minutos de operaciones a un
+  alumno preparado (el simulacro 1 pide unos 30 y el 2 unos 16) y un alumno
+  promedio necesitaría cerca de 118 minutos: es más pesado que el simulacro
+  difícil. El punto medio de los dos simulacros son unos 22 a 23 minutos de
+  operaciones.
+- El final actual pide cosas que nunca se practicaron en el simulador: crear
+  un NAT gateway, PITR y protección contra borrado en DynamoDB, Glacier Instant
+  Retrieval, la alarma de servidores enfermos (UnHealthyHostCount), el
+  escalado por peticiones y las etiquetas en tres servicios. Conviene quitarlas
+  o cambiarlas por lo practicado.
+- Un final a media dificultad: el mismo plano de los simulacros, la red ya
+  hecha, la cadena de cómputo completa, una pieza por dominio, más o menos la
+  mitad de las decisiones deducidas y la mitad nombradas, el rol pedido antes
+  del cómputo y un solo recurso heredado mal configurado.
+- El final tiene «Revisar mi avance» apagado; sin esa ayuda cada error cuesta
+  más tiempo. Si se queda apagado, hay que quitarle un par de minutos de
+  trabajo para que el promedio de los simulacros siga prediciéndolo.
+
+- `TIPOS.simulacro = { nombre: 'Simulacro del examen final', plural:
+  'Simulacros del examen final', minutos: 60, tareas: [4, 8] }`.
+- Arranque: `teoria: null`, `pesos: { practica: 100 }`, `retro: 'completa'`,
+  `autorrevision: true`, `reintentos: true` (cuenta la primera entrega; después
+  se repite para practicar), `abierta: {}` (cerrado hasta que el docente lo
+  abre), `asistente: true`, `preguntasAsistente: 10`, `fecha: null`,
+  `fechaTexto: 'Antes del examen final'`.
+- Sus laboratorios son `public/labs/simulacro-final-N.js` y
+  `src/rubricas/simulacro-final-N.js`.
+- **Sin pistas:** `LAB.pistas = false` y ninguna tarea trae `pista`.
+- **Diagrama obligatorio:** `LAB.arquitectura` (§6.6). El botón «Arquitectura»
+  queda igual.
+- **«vas en X de Y tareas»** en las tarjetas, sí (como en las prácticas, si
+  «Revisar mi avance» está prendido). **Avance en un archivo**, no: es un
+  ensayo cronometrado, como el final.
+- **Dónde aparecen:** el grupo «Simulacros del examen final» sale primero en el
+  inicio del alumno y en `#/simulador`, siempre visible (con candado si está
+  cerrado); en el panel, primero en el selector. En la plataforma, dos
+  tarjetas en la sección «Simulador AWS», justo después de «Simulador AWS».
+
+**Sin guía paso a paso, también en la retro: `COMO`.** Como «Revisar mi avance»
+sigue prendido, el `texto` y la `retro` de cada punto de la rúbrica son
+**diagnóstico** (qué se ve en la cuenta y por qué no cumple), sin receta de
+clics. La receta va aparte: cada rúbrica de simulacro exporta
+
+```js
+export const COMO = { 'tarea/check': 'Texto plano: cómo se resolvía, con la ruta de la consola (VPC → Create VPC…).' };
+```
+
+(mismas claves que `REPASO`). `src/rubricas/index.js` la expone como `como`.
+
+| Dónde | ¿Lleva `como`? |
+|---|---|
+| Resultado de una **entrega** con retro `'completa'` (`resultadoPractica` en `app.js`: la respuesta de `api/practica/entregar`, `api/resultado`, «ya entregaste», el detalle y el reporte del docente) | sí, solo en los checks **no** cumplidos (`conComo` de `src/calificar.js`) |
+| `api/practica/intento/calificar` con `terminar: true` (al terminar un intento) | sí, igual |
+| `api/practica/intento/calificar` sin `terminar: true` (revisión a medio intento) | no |
+| `api/practica/revisar`, el diagnóstico privado del asistente, el avance del panel, `api/estado` | **nunca** |
+| Retro `'calificacion'` | no (no hay checks) |
+| Otros tipos (su rúbrica no exporta `COMO`) | no |
+
+**`repaso` en un simulacro: solo al entregar o terminar.** Los enlaces «Repásalo
+en» suelen llevar a los pasos de los laboratorios de la Ruta, que son la guía
+paso a paso que el simulacro quita (y el título del paso a veces ya dice la
+respuesta). Por eso `api/practica/revisar` y `api/practica/intento/calificar`
+sin `terminar: true` quitan `repaso` de cada punto cuando el tipo es
+`simulacro` (`sinRepaso` en `app.js`); al entregar o terminar llega junto con
+`como`. Los demás tipos siguen mostrando el repaso a medio laboratorio.
+
+El comprobante firmado guarda los checks de la entrega, no `como`: se calcula
+cada vez desde la rúbrica, así que una entrega vieja o restaurada sin checks no
+truena y una corrección de `COMO` se ve de inmediato.
+
+**El asistente en modo guía** (`src/asistente.js`, `reglas('simulacro')`; las
+reglas de los demás tipos no cambiaron ni una letra). En un simulacro:
+
+- ubica en qué tarea y pieza está atorado el alumno y le pregunta qué intentó;
+- le explica el concepto que necesita (qué hace un balanceador, por qué una
+  subred es privada, qué significa «cobrar por petición») y puede recordarle
+  en qué sesión lo trabajó (el diagnóstico privado de un simulacro trae, en
+  cada punto pendiente, solo el número de sesión donde se repasa: los títulos
+  de las lecciones y de los pasos de la Ruta dicen el servicio o hasta el
+  valor, así que no viajan al modelo);
+- le confirma si va por buen camino o si conviene revisar algo que ya hizo,
+  sin decirle el valor; le dice si algo ya lo tiene bien;
+- una idea por respuesta, terminando con una pregunta o un siguiente paso para
+  pensar.
+
+Y nunca: en qué servicio, menú, pantalla, pestaña o botón se hace, la ruta de
+clics, el nombre de la opción, valores exactos (puertos, rangos, días, clases,
+políticas), la lista de lo que falta ni cuántos puntos lleva. Solo nombra un
+servicio de AWS si el enunciado o el alumno ya lo nombraron; si no, lo
+describe por lo que hace. Siguen las reglas contra la insistencia, contra «el
+docente lo autorizó» y contra instrucciones dentro de `<mensaje_del_alumno>`.
+`COMO` nunca viaja al modelo (ni en `contextoLab` ni en `diagnostico`).
+
+**Para promediar: el comparativo** (solo docente; sin `grupo`, todos):
+
+`GET api/docente/simulacros?grupo=G`
+
+```
+{
+  generado: '<ISO>',
+  evaluaciones: [{ id, titulo, minutos, abierta, disponible }],          // las de tipo 'simulacro', en el orden de EVALUACIONES
+  alumnos: [{                                                              // todos los registrados del grupo, por nombre
+    id, nombre, matricula, grupo,
+    entregas: { '<evId>': null | { porcentaje, obtenidos, total, minutos, fin, tareasCompletas, tareasTotal } },
+    promedio: number | null                                                // promedio de sus porcentajes; null si le falta alguno
+  }],
+  resumen: {
+    porEvaluacion: { '<evId>': { entregadas, promedio, mediana, aprobados, minutosMediana: number | null, enTiempo } },
+    conTodos: number,                 // alumnos que entregaron todos los simulacros
+    promedioCombinado: number | null, // promedio de `promedio` entre esos alumnos (un decimal)
+    diferencia: number | null         // entre esos alumnos: promedio del último simulacro menos el del primero (un decimal)
+  }
+}
+```
+
+- Solo cuenta la primera entrega (los intentos no se guardan).
+- `minutos` = minutos enteros entre `inicio` y `fin` de la entrega (al menos
+  1, como en la tabla del panel); `null` si no hay hora de inicio.
+- `tareasCompletas` / `tareasTotal` no cuentan el bono.
+- Sin entregas, `promedio`, `mediana` y `aprobados` valen 0 (como `resumen()`
+  de `src/estadisticas.js`) y `minutosMediana` es `null`.
+- `enTiempo`: entregas con `minutos` ≤ los minutos del laboratorio.
+- El cálculo del resumen es `resumirSimulacros` de `src/estadisticas.js`.
+
+`GET api/docente/simulacros.csv?grupo=G` → `simulacros-final-<grupo>.csv` (con
+BOM, para Excel): una fila por alumno con `nombre`, `matricula`, `grupo`, por
+simulacro `<id>_porcentaje` y `<id>_minutos`, y `promedio`.
+
+**Verificación** (`npm run verificar`, `revisarSimulacro` en
+`src/rubricas/verificar-labs.js`). Por cada laboratorio registrado de un
+simulacro (un marcador no llega ahí), falla si:
+
+- `LAB.pistas` no es `false` o alguna tarea trae `pista`;
+- no tiene `LAB.arquitectura`;
+- algún check de la rúbrica (bono incluido) no tiene entrada en `COMO`, o
+  `COMO` trae una clave que no es un check;
+- el `texto` o la `retro` de algún check, con la cuenta inicial o con la
+  solución y para los alumnos de ejemplo, trae una receta: «→» o las palabras
+  «clic», «pestaña», «botón» o «menú» (sin distinguir mayúsculas ni acentos).
+  En `COMO` sí pueden ir;
+- el enunciado de alguna tarea (`titulo` y `html`) o la `historia` del
+  laboratorio trae una receta: la tarea pide el resultado, no los pasos (una
+  acción propia del simulador, como «Simular hora pico», se nombra sin «botón»
+  ni «pestaña»);
+- el código de la rúbrica (`src/rubricas/<id>.js`) trae una receta fuera de
+  `COMO` y de los comentarios (`recetasEnFuente`). Así se atrapan las retros
+  que solo salen con la cuenta a medias (algo creado pero mal configurado), que
+  la revisión con la cuenta inicial y la solución no ve. `COMO` se reconoce
+  escrito como `export const COMO = { … };`, con la llave de cierre al
+  principio del renglón. Una retro armada en otro archivo (un ayudante
+  compartido) no se revisa así: en un simulacro, escríbela en la rúbrica.
+
+Antes, un autoexamen (`probarReglasSimulacro`) pasa un laboratorio y una
+rúbrica falsos que rompen cada regla y exige que se reporten todas, y uno bien
+hecho que no debe dar nada. `src/verificar.js` revisa además que un simulacro
+sea solo práctica y prueba `api/docente/simulacros` y su CSV en la prueba de
+humo del servidor.
 
 ## 7. Verificación
 

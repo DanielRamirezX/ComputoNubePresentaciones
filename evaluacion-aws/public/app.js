@@ -432,6 +432,10 @@ const NOMBRE_PARTE = { teoria: 'Parte teórica', practica: 'Parte práctica' };
 // Los tipos de evaluación (src/evaluaciones.js): cómo se agrupan en el inicio
 // y cómo se nombran. Lo que no traiga tipo se trata como una de octubre.
 const TIPOS = {
+  simulacro: {
+    plural: 'Simulacros del examen final',
+    texto: 'Un ensayo del examen final en el simulador: 60 minutos para armar un caso completo. Cada tarea te dice el resultado que se necesita, no los pasos, y no hay pistas. Tu docente los abre en clase.'
+  },
   laboratorio: {
     plural: 'Laboratorios de sesión',
     texto: 'La versión de simulador del laboratorio de cada sesión de la Ruta. Siempre están abiertos y se califican solos: tu entrega queda como evidencia y después puedes repetirlos.'
@@ -466,6 +470,7 @@ function describeParte(ev, n) {
     const t = ev.teorica;
     return `${t?.casos ? `${t.casos} casos de negocio con ${t.preguntas} preguntas` : 'Casos de negocio con preguntas'} de opción múltiple · ${ev.minutos?.teoria ?? 50} minutos`;
   }
+  if (tipoDe(ev) === 'simulacro') return `Un ensayo del examen final en la consola de AWS simulada · máximo ${ev.minutos?.practica ?? 60} minutos, sin pistas`;
   return `Un laboratorio en la consola de AWS simulada · máximo ${ev.minutos?.practica ?? 60} minutos`;
 }
 
@@ -564,9 +569,10 @@ function vistaSinServidor(e) {
 
 /* ---------------------------------------------------------------- inicio */
 
-// En el inicio, primero lo de este bimestre (laboratorios, prácticas, el
-// final) y al último lo de octubre. El final solo aparece cuando se abre.
-const ORDEN_TIPOS = ['laboratorio', 'practica', 'final', 'evaluacion'];
+// En el inicio, primero los simulacros del examen final (siempre a la vista,
+// con candado si están cerrados), luego lo de este bimestre (laboratorios,
+// prácticas, el final) y al último lo de octubre. El final solo aparece cuando se abre.
+const ORDEN_TIPOS = ['simulacro', 'laboratorio', 'practica', 'final', 'evaluacion'];
 const visibleEnInicio = (ev) =>
   tipoDe(ev) !== 'final' || ['teoria', 'practica'].some((n) => ev.partes[n] && (ev.partes[n].estado === 'abierta' || ev.partes[n].entrega));
 
@@ -576,7 +582,7 @@ function tarjetaEv(ev) {
   const partes = ['teoria', 'practica'].filter((n) => ev.partes[n]);
   return `
     <a class="tarjeta-ev tarjeta-ev--${tipo}" href="#/${ev.id}">
-      <span class="tarjeta-ev__fecha">${icono(tipo === 'evaluacion' ? 'i-reloj' : tipo === 'final' ? 'i-libro' : 'i-consola')} ${escapar(ev.fechaTexto)}</span>
+      <span class="tarjeta-ev__fecha">${icono(tipo === 'evaluacion' ? 'i-reloj' : tipo === 'final' ? 'i-libro' : tipo === 'simulacro' ? 'i-diana' : 'i-consola')} ${escapar(ev.fechaTexto)}</span>
       <h2>${escapar(ev.titulo)}</h2>
       <p class="tarjeta-ev__resumen">${escapar(ev.resumen)}</p>
       <ul class="tarjeta-ev__partes">
@@ -585,7 +591,9 @@ function tarjetaEv(ev) {
             const p = estadoParte(ev, n);
             const nota =
               !p.entrega && p.estado === 'cerrada'
-                ? 'tu docente la abre en clase'
+                ? tipo === 'simulacro'
+                  ? 'tu docente lo abre en clase'
+                  : 'tu docente la abre en clase'
                 : !p.entrega && p.estado === 'abierta' && p.avance?.tareasTotal
                   ? textoAvance(p.avance)
                   : !p.entrega && p.estado === 'abierta' && p.empezada
@@ -748,6 +756,9 @@ function notaEntrega(ev) {
     return '<p class="sutil">Se entrega <strong>una sola vez</strong> y esa entrega es tu calificación. Después puedes repetirla las veces que quieras para practicar: los intentos no la cambian.</p>';
   }
   if (tipo === 'final') return '<p class="sutil">Cada parte se entrega <strong>una sola vez</strong> y no se puede repetir. Si algo sale mal, avísale a tu docente en ese momento.</p>';
+  if (tipo === 'simulacro') {
+    return '<p class="sutil">Se entrega <strong>una sola vez</strong> y esa entrega es la que ve tu docente: con ella prepara el examen final. Después puedes repetirlo las veces que quieras para practicar: los intentos no la cambian.</p>';
+  }
   return ev.reintentos
     ? '<p class="sutil">Cada parte se entrega <strong>una sola vez</strong> y esa entrega es tu calificación. Después puedes repetirla las veces que quieras para practicar: los intentos no la cambian.</p>'
     : ev.partes.teoria || ev.partes.practica
@@ -1212,7 +1223,8 @@ const clavePanel = 'panel-plegado';
 // llevar su avance en un archivo. Si la clase se acaba antes de terminar, la
 // siguiente vez lo carga y sigue donde se quedó, aunque sea otro equipo o el
 // servidor ya no tenga su copia (Render borra el disco cuando se duerme). Los
-// exámenes (el final y los de octubre) no lo ofrecen: se hacen de una sentada.
+// exámenes (el final y los de octubre) y los simulacros del final (un ensayo
+// cronometrado, como el final) no lo ofrecen: se hacen de una sentada.
 const FORMATO_AVANCE = 'simulador-aws-avance';
 const conArchivoAvance = (ev) => ['laboratorio', 'practica'].includes(tipoDe(ev));
 
@@ -1382,12 +1394,27 @@ function reglaEntrega(ev) {
   }
   if (tipo === 'practica') return 'Cuando termines, pulsa <strong>«Entregar laboratorio»</strong>. <strong>Esa entrega es tu calificación</strong>; después puedes repetirla para practicar.';
   if (tipo === 'final') return 'Cuando termines, pulsa <strong>«Entregar laboratorio»</strong>. <strong>Solo se entrega una vez y no se puede repetir.</strong>';
+  if (tipo === 'simulacro') {
+    return 'Cuando termines, pulsa <strong>«Entregar laboratorio»</strong>. <strong>Se entrega una sola vez y esa entrega es la que ve tu docente</strong> (con ella prepara el examen final); después puedes repetirlo para practicar.';
+  }
   return 'Cuando termines, pulsa <strong>«Entregar laboratorio»</strong>. <strong>Solo se entrega una vez.</strong>';
 }
 
 function instruccionesPractica(ev, LAB, labs) {
   const movil = matchMedia('(max-width: 760px)').matches;
   const conAvance = conArchivoAvance(ev);
+  // Un simulacro del examen final es un ensayo sin guía paso a paso: lo dice
+  // primero, y el asistente y «Revisar mi avance» se explican a su manera.
+  const simulacro = tipoDe(ev) === 'simulacro';
+  // La explicación de cómo se resolvía cada punto (y dónde repasarlo) solo
+  // llega al entregar con la retroalimentación completa.
+  const renglonRevisar =
+    simulacro && ev.retro === 'completa'
+      ? '<li>Con <strong>«Revisar mi avance»</strong> ves qué llevas bien y qué te falta, sin entregar. La explicación de <strong>cómo se resolvía</strong> cada punto, y dónde repasarlo, te llega al entregar.</li>'
+      : '<li>Con <strong>«Revisar mi avance»</strong> ves qué llevas bien y qué te falta, sin entregar.</li>';
+  const renglonAsistente = simulacro
+    ? '<li>Si te atoras, pregúntale al <strong>asistente</strong>: es un <strong>guía</strong>. Te ayuda a entender qué pide la tarea y a razonar qué concepto aplica, pero <strong>no te dice cómo se hace ni te da la respuesta</strong>. Tu docente puede leer la conversación.</li>'
+    : '<li>Si te atoras, pregúntale al <strong>asistente</strong>: te ayuda a encontrar dónde está el problema, pero <strong>no te da la respuesta</strong>. Tu docente puede leer la conversación.</li>';
   app.innerHTML = `
     ${barra({ volver: { ruta: ev.id, texto: ev.titulo }, titulo: tituloParte(ev, 'practica') })}
     <main class="pagina pagina--angosta">
@@ -1395,15 +1422,16 @@ function instruccionesPractica(ev, LAB, labs) {
       <h1>${escapar(LAB.titulo)}</h1>
       ${movil ? `<p class="aviso-suave">${icono('i-alerta')}<span>Se recomienda hacer el laboratorio en una <strong>computadora</strong>: la consola necesita espacio. Puedes intentarlo en el teléfono, pero será incómodo.</span></p>` : ''}
       <ul class="reglas hoja">
+        ${simulacro ? '<li class="reglas__ensayo">Este es un <strong>ensayo del examen final</strong>. Cada tarea te dice el <strong>resultado</strong> que se necesita, <strong>no los pasos</strong>, y no hay pistas «¿Dónde se hace?»: tú decides cómo armarlo con lo que aprendiste en el curso.</li>' : ''}
         <li>Vas a trabajar en una <strong>consola de AWS simulada</strong>: se ve y se usa como la real, pero no cuesta nada y no necesita internet.</li>
         <li>Junto a la consola tienes el <strong>caso</strong>, tus <strong>tareas</strong> con sus puntos y <strong>tus datos</strong> (tu sufijo, tu IP…). Son distintos a los de tu vecino.</li>
         ${typeof LAB.arquitectura === 'function' ? '<li>Con el botón <strong>«Arquitectura»</strong> ves el diagrama de lo que vas a montar y qué llevas.</li>' : ''}
         <li>Tienes un máximo de <strong>${LAB.minutos || 60} minutos</strong>. El reloj solo avisa.</li>
         <li>Todo lo que haces se guarda solo, en este equipo y en el servidor.</li>
         ${conAvance ? '<li>¿No terminas hoy? Antes de irte pulsa <strong>«Descargar mi avance»</strong>: te llevas un archivo y la próxima vez lo cargas para <strong>seguir donde te quedaste</strong>, aunque sea en otro equipo.</li>' : ''}
-        ${tipoDe(ev) !== 'evaluacion' && LAB.pistas ? '<li>Cada tarea trae una pista <strong>«¿Dónde se hace?»</strong> por si no sabes por dónde empezar. Ábrela solo si la necesitas.</li>' : ''}
-        ${ev.autorrevision ? '<li>Con <strong>«Revisar mi avance»</strong> ves qué llevas bien y qué te falta, sin entregar.</li>' : ''}
-        ${ev.asistente ? '<li>Si te atoras, pregúntale al <strong>asistente</strong>: te ayuda a encontrar dónde está el problema, pero <strong>no te da la respuesta</strong>. Tu docente puede leer la conversación.</li>' : ''}
+        ${tipoDe(ev) !== 'evaluacion' && !simulacro && LAB.pistas ? '<li>Cada tarea trae una pista <strong>«¿Dónde se hace?»</strong> por si no sabes por dónde empezar. Ábrela solo si la necesitas.</li>' : ''}
+        ${ev.autorrevision ? renglonRevisar : ''}
+        ${ev.asistente ? renglonAsistente : ''}
         <li>${reglaEntrega(ev)}</li>
       </ul>
       <button class="boton boton--primario boton--ancho" type="button" id="btn-empezar">Abrir la consola · arranca el reloj ${icono('i-flecha')}</button>
@@ -1547,6 +1575,10 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
   const requeridas = tareas.filter((t) => !t.bono).length;
   const plegado = leer(clavePanel, false) === true;
   const conAvance = conArchivoAvance(ev); // se puede llevar el avance en un archivo
+  // Un simulacro del examen final no trae pistas «¿Dónde se hace?» (aunque el
+  // laboratorio las trajera por error) y su asistente es un guía.
+  const simulacro = tipoDe(ev) === 'simulacro';
+  const conPistas = Boolean(LAB.pistas) && !simulacro;
   let pestana = 'tareas';
   let revision = null; // el último «Revisar mi avance» (con la `rev` de la cuenta que se revisó)
 
@@ -1611,7 +1643,7 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
                       ${t.bono ? '<p class="etiqueta-bono">Bono (opcional)</p>' : ''}
                       <h3><span class="tarea__num">${t.bono ? '+' : i + 1}</span><span class="tarea__titulo">${escapar(t.titulo)}</span><span class="tarea__puntos">${t.bono ? `+${t.puntos} de bono` : `${t.puntos} pts`}</span></h3>
                       <div class="tarea__html">${t.html}</div>
-                      ${LAB.pistas && t.pista ? `<details class="tarea__pista"><summary>¿Dónde se hace?</summary><div>${t.pista}</div></details>` : ''}
+                      ${conPistas && t.pista ? `<details class="tarea__pista"><summary>¿Dónde se hace?</summary><div>${t.pista}</div></details>` : ''}
                     </li>`
                   )
                   .join('')}
@@ -1624,11 +1656,19 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
             </section>
             <section role="tabpanel" id="tp-avance" aria-labelledby="tab-avance" data-panel="avance"></section>
             <section role="tabpanel" id="tp-asistente" aria-labelledby="tab-asistente" data-panel="asistente" class="asistente">
-              <p class="asistente__aviso">Pregúntale como le preguntarías a un compañero con experiencia. Ve cómo va tu cuenta y te ayuda a encontrar <strong>dónde</strong> estás atorado, pero <strong>no te da la respuesta</strong>. Tu docente puede leer esta conversación.</p>
+              <p class="asistente__aviso">${
+                simulacro
+                  ? 'En este simulacro el asistente es un <strong>guía</strong>: te ayuda a entender <strong>qué</strong> pide la tarea y a razonar qué concepto la resuelve, pero <strong>no te dice cómo se hace ni te da la respuesta</strong>. Cuéntale en qué tarea vas y qué intentaste. Tu docente puede leer esta conversación.'
+                  : 'Pregúntale como le preguntarías a un compañero con experiencia. Ve cómo va tu cuenta y te ayuda a encontrar <strong>dónde</strong> estás atorado, pero <strong>no te da la respuesta</strong>. Tu docente puede leer esta conversación.'
+              }</p>
               <ol class="asistente__mensajes" id="asistente-mensajes" aria-live="polite"></ol>
               <form class="asistente__forma" id="asistente-forma">
                 <label class="solo-lectores" for="asistente-texto">Tu pregunta para el asistente</label>
-                <textarea id="asistente-texto" rows="3" maxlength="600" placeholder="Ej.: Ya conecté el Internet Gateway pero la página sigue sin abrir. ¿Qué más reviso?"></textarea>
+                <textarea id="asistente-texto" rows="3" maxlength="600" placeholder="${
+                  simulacro
+                    ? 'Ej.: No entiendo qué me pide la tarea 3 cuando dice que la base “siga funcionando si se cae una zona”.'
+                    : 'Ej.: Ya conecté el Internet Gateway pero la página sigue sin abrir. ¿Qué más reviso?'
+                }"></textarea>
                 <div class="asistente__pie">
                   <span class="sutil" id="asistente-quedan"></span>
                   <button class="boton boton--primario boton--chico" type="submit" id="asistente-enviar">Preguntar</button>
@@ -1815,7 +1855,10 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
     modalArq ??= m.crearModalArquitectura({
       arq,
       tareas,
-      examen: ['final', 'evaluacion'].includes(tipoDe(ev)),
+      // Sin revisión, el modal dice «En este examen el diagrama marca lo que
+      // ya existe»: también es cierto en un simulacro del final si el docente
+      // apaga «Revisar mi avance» (con ella prendida, `examen` no cambia nada).
+      examen: ['final', 'evaluacion', 'simulacro'].includes(tipoDe(ev)),
       estado: () => ({ cuenta, rev, revision, autorrevision }),
       revisar: revisarDesdeDiagrama,
       irATarea: verTarea,
@@ -2156,7 +2199,9 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
     boton.textContent = intento ? 'Calificando…' : 'Entregando…';
     try {
       if (intento) {
-        const r = await api('api/practica/intento/calificar', cuerpoCopia());
+        // `terminar`: el intento se acaba aquí, así que el resultado ya puede
+        // traer cómo se resolvía cada punto (en «Revisar mi avance», no).
+        const r = await api('api/practica/intento/calificar', { ...cuerpoCopia(), terminar: true });
         guardar(clave, null);
         return vistaResultadoIntento(ev, 'practica', r.resultado);
       }
@@ -2394,7 +2439,11 @@ document.addEventListener('click', (e) => {
   }
 });
 
-/** Las tareas de la rúbrica: con checks y retro, o solo puntos por tarea. */
+/**
+ * Las tareas de la rúbrica: con checks y retro, o solo puntos por tarea. En un
+ * simulacro del final, al entregar (o al terminar un intento), cada punto no
+ * cumplido trae además `como`: cómo se resolvía. A medio laboratorio no viene.
+ */
 function htmlTareasPractica(tareas, conChecks) {
   return `${notaBono(tareas)}<ol class="resultado-tareas">${tareas
     .map((t) => {
@@ -2415,6 +2464,7 @@ function htmlTareasPractica(tareas, conChecks) {
                     ${icono(c.ok ? 'i-check' : 'i-x', 'icono check__icono')}
                     <div><p class="check__texto"><span class="check__estado">${c.ok ? 'Cumplido: ' : t.bono ? 'Bono sin hacer: ' : 'No cumplido: '}</span>${escapar(c.texto)} <span class="check__puntos">${t.bono ? '+' : ''}${c.ok ? c.puntos : 0}/${c.puntos}</span></p>
                     ${c.retro ? `<p class="check__retro">${escapar(c.retro)}</p>` : ''}
+                    ${typeof c.como === 'string' && c.como.trim() ? `<p class="check__como"><strong>Cómo se resolvía:</strong> ${escapar(c.como)}</p>` : ''}
                     ${htmlRepaso(c.repaso, c.ok)}</div>
                   </li>`
                 )
@@ -2563,7 +2613,8 @@ function seccionPractica(r) {
 
 // El apartado «Simulador AWS» (#/simulador): una cuenta de AWS simulada para
 // practicar sin calificación (la «consola libre»), ideas de retos y las
-// tarjetas de los laboratorios de sesión, las prácticas y el examen final.
+// tarjetas de los simulacros del final, los laboratorios de sesión, las
+// prácticas y el examen final.
 //
 // La consola libre vive solo en este equipo (localStorage, clave
 // `libre-<perfil>`): no viaja al servidor y el docente no la ve. Para llevarla
@@ -2932,7 +2983,11 @@ async function vistaSimulador({ sinServidor = null } = {}) {
   const pintarLabs = () =>
     sinServidor
       ? `<div class="hoja">${icono('i-alerta')} <strong>No pude cargar tus laboratorios</strong> (${escapar(sinServidor.message)}). La consola libre sí funciona: vive en este equipo.</div>`
-      : grupoTarjetas('laboratorio', {
+      : grupoTarjetas('simulacro', {
+          titulo: 'Simulacros del examen final',
+          texto: 'Ensayos del examen final, de 60 minutos cada uno: armas un caso completo sabiendo qué resultado se necesita, pero sin los pasos ni pistas. Tu docente los abre en clase: mientras, ves el candado.'
+        }) +
+        grupoTarjetas('laboratorio', {
           titulo: 'Laboratorios de sesión',
           texto: 'La versión de simulador del laboratorio de cada sesión: siempre abiertos y se califican solos. Tu entrega queda como evidencia y después puedes repetirlos.'
         }) +

@@ -16,6 +16,11 @@
 //                   evidencia y después se puede repetir.
 //   'practica'    — las prácticas integradoras de las sesiones 9 a 13: el
 //                   docente las abre en clase; una entrega y luego reintentos.
+//   'simulacro'   — los simulacros del examen final (24 de noviembre de 2026):
+//                   solo práctica, 60 min, sin pistas «¿Dónde se hace?», con
+//                   diagrama, «Revisar mi avance» y el asistente como guía (no
+//                   da respuestas). Cuenta la primera entrega; después se
+//                   pueden repetir. Ver SIMULADOR.md §6.7.
 //   'final'       — el examen final: teórica y práctica, una sola entrega.
 
 /**
@@ -27,6 +32,7 @@ export const TIPOS = {
   evaluacion: { nombre: 'Evaluación', plural: 'Evaluaciones de octubre', minutos: 60, tareas: [4, 6], minutosTeoria: 45 },
   laboratorio: { nombre: 'Laboratorio de sesión', plural: 'Laboratorios de sesión', minutos: 55, tareas: [4, 7] },
   practica: { nombre: 'Práctica integradora', plural: 'Prácticas integradoras', minutos: 100, tareas: [5, 9] },
+  simulacro: { nombre: 'Simulacro del examen final', plural: 'Simulacros del examen final', minutos: 60, tareas: [4, 8] },
   final: { nombre: 'Examen final', plural: 'Examen final', minutos: 60, tareas: [5, 8], minutosTeoria: 50 }
 };
 
@@ -58,6 +64,26 @@ const PRACTICA = {
   // El asistente de IA es opcional para el alumno: 10 preguntas por práctica.
   asistente: true,
   preguntasAsistente: 10
+};
+
+// Los simulacros del examen final: el docente pidió (24 de noviembre de 2026)
+// dos ensayos de 60 minutos, uno algo difícil y otro fácil, para promediarlos.
+// Sin pistas «¿Dónde se hace?» (LAB.pistas = false), con el diagrama y con
+// «Revisar mi avance»; el asistente orienta como guía, sin decir cómo se hace.
+const SIMULACRO = {
+  tipo: 'simulacro',
+  teoria: null,
+  pesos: { practica: 100 },
+  retro: 'completa',
+  autorrevision: true,
+  // Cuenta la primera entrega; después puede repetirlo para practicar.
+  reintentos: true,
+  // Cerrado hasta que el docente lo abre en clase.
+  abierta: {},
+  asistente: true,
+  preguntasAsistente: 10,
+  fecha: null,
+  fechaTexto: 'Antes del examen final'
 };
 
 export const EVALUACIONES = [
@@ -212,6 +238,28 @@ export const EVALUACIONES = [
     fechaTexto: 'Sesión 13 de la Ruta AWS',
     resumen: 'El ensayo del examen final: integra red, cómputo que escala, base administrada, archivos compartidos, respaldos y alertas.',
     lab: 'practica-5'
+  },
+
+  // ------------------------------------------ simulacros del examen final
+  // Solo parte práctica. El 1 es algo difícil (cuenta casi vacía y varias
+  // decisiones que se deducen de la necesidad) y el 2 es fácil (cuenta a medio
+  // terminar y cada tarea nombra el servicio y la opción): el docente los
+  // promedia para fijar la dificultad del examen final. El resumen que ve el
+  // alumno no dice cuál es cuál, para no predisponerlo.
+
+  {
+    ...SIMULACRO,
+    id: 'simulacro-final-1',
+    titulo: 'Simulacro final 1 · Agroservicios El Surco',
+    resumen: 'Ensayo del examen final: una distribuidora de semilla lleva su portal de apartados a AWS antes de la siembra. Armas la red, el portal que no se cae, la base, los permisos y las alertas en 60 minutos, sin pistas paso a paso.',
+    lab: 'simulacro-final-1'
+  },
+  {
+    ...SIMULACRO,
+    id: 'simulacro-final-2',
+    titulo: 'Simulacro final 2 · La cooperativa Marea Alta',
+    resumen: 'Ensayo del examen final: una cooperativa pesquera dejó a medias su mudanza a AWS antes de la Cuaresma. La terminas en 60 minutos: los servidores, la base, las facturas y las alertas, sin pistas paso a paso.',
+    lab: 'simulacro-final-2'
   },
 
   // ------------------------------------------------------------ examen final

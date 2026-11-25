@@ -12,10 +12,12 @@ import { LAB as practica2 } from './practica-2.js';
 import { LAB as practica3 } from './practica-3.js';
 import { LAB as practica4 } from './practica-4.js';
 import { LAB as practica5 } from './practica-5.js';
+import { LAB as simulacroFinal1 } from './simulacro-final-1.js';
+import { LAB as simulacroFinal2 } from './simulacro-final-2.js';
 import { LAB as final } from './final.js';
 
 export const LABS = new Map(
-  [simulacro1, simulacro2, bimestral, labS5, labS6, labS7, practica1, practica2, practica3, practica4, practica5, final]
+  [simulacro1, simulacro2, bimestral, labS5, labS6, labS7, practica1, practica2, practica3, practica4, practica5, simulacroFinal1, simulacroFinal2, final]
     .filter(Boolean)
     .map((lab) => [lab.id, lab])
 );

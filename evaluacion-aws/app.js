@@ -5,11 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { LABS } from './public/labs/index.js';
 import { almacen, llave as llaveAlumno } from './src/almacen.js';
 import { MAX_CARACTERES, MAX_PREGUNTAS, hayLlave, responder } from './src/asistente.js';
-import { calificarCuenta, conRepaso, datosDe, hayRubrica } from './src/calificar.js';
+import { calificarCuenta, conComo, conRepaso, datosDe, hayRubrica } from './src/calificar.js';
 import { repasosDe } from './src/repaso.js';
 import { reporteHtml } from './src/reporte.js';
 import { EVALUACIONES, RETROS, TIPOS, combinada, evaluacionDe, tieneParte, tipoDe } from './src/evaluaciones.js';
-import { pct, resumen, resumirPractica, resumirTeoria } from './src/estadisticas.js';
+import { pct, resumen, resumirPractica, resumirSimulacros, resumirTeoria } from './src/estadisticas.js';
 import { crearFirmador } from './src/firma.js';
 import { crearEnrutador, enviarDescarga, enviarJson, fallo, leerJson, servirArchivos } from './src/servidor.js';
 import { TEORIA } from './src/teoria/index.js';
@@ -213,8 +213,30 @@ export function crearApp() {
 
   // ------------------------------------------------------------ la práctica
 
-  function resultadoPractica(ev, e, retro) {
+  /**
+   * En un simulacro del examen final (SIMULADOR.md §6.7), a medio ensayo los
+   * puntos no llevan `repaso`: sus enlaces llevan a los pasos de los
+   * laboratorios de la Ruta, que son justo la guía paso a paso que el
+   * simulacro quita. Se ven al entregar (o al terminar un intento), con COMO.
+   */
+  const sinRepaso = (tareas) =>
+    (tareas ?? []).map((t) => (Array.isArray(t?.checks) ? { ...t, checks: t.checks.map(({ repaso: _repaso, ...c }) => c) } : t));
+  const aMedioSimulacro = (ev, r) => (tipoDe(ev) === 'simulacro' ? { ...r, tareas: sinRepaso(r.tareas) } : r);
+
+  /**
+   * Lo que ve el alumno de su práctica. Con la retro completa, cada punto dice
+   * dónde repasarlo y, si la rúbrica exporta COMO (los simulacros del examen
+   * final), los NO cumplidos dicen además cómo se resolvía. `como: false`
+   * (a medio intento) lo quita: esa receta solo se ve al entregar o terminar;
+   * en un simulacro también quita el repaso (ver `sinRepaso`).
+   */
+  function resultadoPractica(ev, e, retro, { como = true } = {}) {
     const porcentaje = pct(e.obtenidos, e.total);
+    const completas = () => {
+      if (!como && tipoDe(ev) === 'simulacro') return sinRepaso(e.tareas);
+      const conRepasos = conRepaso(ev.lab, { tareas: e.tareas ?? [] });
+      return (como ? conComo(ev.lab, conRepasos) : conRepasos).tareas;
+    };
     return {
       parte: 'practica',
       evaluacion: ev.id,
@@ -229,7 +251,7 @@ export function crearApp() {
       porcentaje,
       calificacion: calificacion10(porcentaje),
       retro,
-      tareas: (retro === 'completa' ? conRepaso(ev.lab, { tareas: e.tareas ?? [] }).tareas : e.tareas ?? []).map((t) =>
+      tareas: (retro === 'completa' ? completas() : e.tareas ?? []).map((t) =>
         retro === 'completa' ? t : { id: t.id, titulo: t.titulo, puntos: t.puntos, obtenidos: t.obtenidos, ...(t.bono ? { bono: true } : {}) }
       )
     };
@@ -292,7 +314,8 @@ export function crearApp() {
   // En los laboratorios de sesión y las prácticas, el alumno ve en sus
   // tarjetas «vas en X de Y tareas» (y la Ruta también, por api/estado). Solo
   // si el docente deja «Revisar mi avance»: en un examen eso no se adelanta.
-  const conAvance = (ev) => ['laboratorio', 'practica'].includes(tipoDe(ev));
+  // Los simulacros del examen final también (SIMULADOR.md §6.7).
+  const conAvance = (ev) => ['laboratorio', 'practica', 'simulacro'].includes(tipoDe(ev));
 
   /** Cómo ve el alumno cada evaluación en su inicio. */
   function estadoPublico(ev, alumno) {
@@ -502,7 +525,7 @@ export function crearApp() {
     const inicio = almacen.inicio(alumno, ev.id, 'practica') ?? almacen.iniciar(alumno, ev.id, 'practica');
     almacen.guardarCopia(alumno, ev.id, { estado: cuenta, rev: revDe(cuerpo.rev), identidad: inicio.identidad });
     const { resultado } = calificar(ev, cuenta, inicio.identidad);
-    enviarJson(res, 200, { ...marca(), revision: { ...resultado, porcentaje: pct(resultado.obtenidos, resultado.total) } });
+    enviarJson(res, 200, { ...marca(), revision: { ...aMedioSimulacro(ev, resultado), porcentaje: pct(resultado.obtenidos, resultado.total) } });
   });
 
   // El asistente de IA (src/asistente.js). Como «Revisar mi avance», guarda la
@@ -648,12 +671,15 @@ export function crearApp() {
   });
 
   // Sirve para «Revisar mi avance» y para terminar el intento: no guarda nada.
+  // Cómo se resolvía cada punto (COMO, en los simulacros del examen final)
+  // solo viaja al terminar: el navegador lo pide con `terminar: true`.
   app.post('/api/practica/intento/calificar', async (req, res) => {
     const cuerpo = await leerJson(req, LIMITE_CUERPO_CUENTA);
     const { ev, entrega, cfg } = intentoDe(cuerpo, 'practica');
     const { resultado } = calificar(ev, cuentaDe(cuerpo), identidadDe(entrega));
     const intento = { ...baseIntento(entrega), obtenidos: resultado.obtenidos, total: resultado.total, tareas: resultado.tareas };
-    enviarJson(res, 200, { ...marca(), resultado: { ...resultadoPractica(ev, intento, cfg.retro), intento: true } });
+    const como = cuerpo.terminar === true;
+    enviarJson(res, 200, { ...marca(), resultado: { ...resultadoPractica(ev, intento, cfg.retro, { como }), intento: true } });
   });
 
   // El navegador regresa los comprobantes de entregas que el servidor ya no
@@ -867,6 +893,89 @@ export function crearApp() {
         return { ...configPanel(ev), activos, conteos: { teoria: parte('teoria'), practica: parte('practica') } };
       });
       enviarJson(res, 200, { materia: MATERIA, grupos: almacen.grupos(), registrados: alumnos.length, evaluaciones, generado: new Date(ahora).toISOString() });
+    })
+  );
+
+  // ------------------------------------- el comparativo de los simulacros
+
+  // Los dos simulacros del examen final, lado a lado, para promediarlos
+  // (SIMULADOR.md §6.7). Solo cuenta la primera entrega de cada uno.
+  const SIMULACROS = EVALUACIONES.filter((ev) => tipoDe(ev) === 'simulacro');
+
+  /** Lo que tardó una entrega, en minutos enteros (al menos 1), como lo muestra el panel. */
+  const minutosEntrega = (e) => {
+    const ms = new Date(e?.fin) - new Date(e?.inicio);
+    return e?.inicio && Number.isFinite(ms) ? Math.max(1, Math.round(ms / 60000)) : null;
+  };
+
+  /** La tabla del comparativo: las evaluaciones, cada alumno con sus entregas y el resumen. */
+  function comparativoSimulacros(grupo) {
+    const evaluaciones = SIMULACROS.map((ev) => ({
+      id: ev.id,
+      titulo: ev.titulo,
+      minutos: minutosPractica(ev),
+      abierta: almacen.config(ev.id).practica.abierta,
+      disponible: disponible(ev, 'practica')
+    }));
+    const alumnos = almacen
+      .alumnos(grupo)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.grupo.localeCompare(b.grupo))
+      .map((a) => {
+        const entregas = {};
+        for (const ev of SIMULACROS) {
+          const e = almacen.entregaDe(a, ev.id, 'practica');
+          const tareas = (Array.isArray(e?.tareas) ? e.tareas : []).filter((t) => !t.bono);
+          entregas[ev.id] = e
+            ? {
+                porcentaje: pct(e.obtenidos, e.total),
+                obtenidos: e.obtenidos,
+                total: e.total,
+                minutos: minutosEntrega(e),
+                fin: e.fin ?? null,
+                tareasCompletas: tareas.filter((t) => t.puntos > 0 && t.obtenidos >= t.puntos).length,
+                tareasTotal: tareas.length
+              }
+            : null;
+        }
+        const porcentajes = SIMULACROS.map((ev) => entregas[ev.id]?.porcentaje);
+        const completo = porcentajes.length > 0 && porcentajes.every((p) => typeof p === 'number');
+        return {
+          id: a.id,
+          nombre: a.nombre,
+          matricula: a.matricula,
+          grupo: a.grupo,
+          entregas,
+          promedio: completo ? Math.round((porcentajes.reduce((x, y) => x + y, 0) / porcentajes.length) * 10) / 10 : null
+        };
+      });
+    return { evaluaciones, alumnos, resumen: resumirSimulacros(evaluaciones, alumnos) };
+  }
+
+  app.get(
+    '/api/docente/simulacros',
+    soloDocente((req, res, { query }) => {
+      enviarJson(res, 200, { generado: new Date().toISOString(), ...comparativoSimulacros(grupoPedido(query)) });
+    })
+  );
+
+  app.get(
+    '/api/docente/simulacros.csv',
+    soloDocente((req, res, { query }) => {
+      const grupo = grupoPedido(query);
+      const { evaluaciones, alumnos } = comparativoSimulacros(grupo);
+      const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const encabezado = ['nombre', 'matricula', 'grupo', ...evaluaciones.flatMap((ev) => [`${ev.id}_porcentaje`, `${ev.id}_minutos`]), 'promedio'];
+      const filas = alumnos.map((a) => [
+        a.nombre,
+        a.matricula,
+        a.grupo,
+        ...evaluaciones.flatMap((ev) => [a.entregas[ev.id]?.porcentaje ?? '', a.entregas[ev.id]?.minutos ?? '']),
+        a.promedio ?? ''
+      ]);
+      const csv = [encabezado, ...filas].map((fila) => fila.map(celda).join(',')).join('\n');
+      const nombre = `simulacros-final-${(grupo || 'todos').replace(/[^\w-]+/g, '-').toLowerCase()}.csv`;
+      // El BOM hace que Excel abra los acentos bien.
+      enviarDescarga(res, nombre, 'text/csv; charset=utf-8', String.fromCharCode(0xfeff) + csv);
     })
   );
 

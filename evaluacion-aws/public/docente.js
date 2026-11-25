@@ -1,9 +1,11 @@
 // Panel del docente de la evaluación: abrir y cerrar cada parte, cómo va
 // cada alumno en vivo, el detalle de uno (respuestas, rúbrica, su cuenta en
 // la consola en solo lectura y su bitácora) y lo que más costó al grupo.
-// El selector agrupa por tipo (laboratorios de sesión, prácticas, final y las
-// de octubre) y trae el «Resumen del simulador»: cómo va el grupo en todos
-// los laboratorios a la vez.
+// El selector agrupa por tipo (simulacros del examen final, laboratorios de
+// sesión, prácticas, final y las de octubre) y trae el «Resumen del
+// simulador»: cómo va el grupo en todos los laboratorios a la vez. En un
+// simulacro del examen final aparece además «Los dos simulacros, lado a
+// lado», para promediar.
 //
 // Se refresca solo cada 5 segundos. Está pensado para abrirse en el celular
 // o la laptop del docente mientras el grupo trabaja.
@@ -22,6 +24,7 @@ const NOMBRE_PARTE = { teoria: 'Parte teórica', practica: 'Parte práctica' };
 // La opción del selector que no es una evaluación: el resumen de todo el simulador.
 const RESUMEN = 'simulador';
 const TIPOS = [
+  ['simulacro', 'Simulacros del examen final'],
   ['laboratorio', 'Laboratorios de sesión'],
   ['practica', 'Prácticas integradoras'],
   ['final', 'Examen final'],
@@ -72,6 +75,8 @@ const pedidaEnLiga = () => {
 };
 let evId = pedidaEnLiga() || leer(PREFIJO + 'evaluacion-panel') || '';
 let datos = null;
+// El servidor no tiene la ruta del comparativo de simulacros (404): no se vuelve a pedir hasta cambiar de evaluación.
+let comparativoAusente = false;
 
 /** Confirmación dentro de la página (no `confirm()`). Devuelve true o false. */
 function confirmar({ titulo, texto, si, no = 'Cancelar', peligro = false }) {
@@ -112,15 +117,18 @@ async function entrar(valor) {
   evaluaciones = info.evaluaciones;
   if (evId !== RESUMEN && !evaluaciones.some((e) => e.id === evId)) evId = porOmision();
   // El selector, agrupado por tipo; las que siguen en preparación lo dicen.
+  // Los simulacros del examen final van primero (antes del resumen).
+  const grupoDe = ([tipo, nombre]) => {
+    const delTipo = evaluaciones.filter((e) => tipoDe(e) === tipo);
+    if (!delTipo.length) return '';
+    return `<optgroup label="${escapar(nombre)}">${delTipo
+      .map((e) => `<option value="${e.id}">${escapar(e.titulo)}${tipo === 'evaluacion' ? ` · ${escapar(e.fechaTexto)}` : ''}${enPreparacion(e) ? ' · en preparación' : ''}</option>`)
+      .join('')}</optgroup>`;
+  };
   $('evaluacion').innerHTML =
+    TIPOS.filter(([tipo]) => tipo === 'simulacro').map(grupoDe).join('') +
     `<optgroup label="Simulador AWS"><option value="${RESUMEN}">Resumen del simulador (todos los laboratorios)</option></optgroup>` +
-    TIPOS.map(([tipo, nombre]) => {
-      const delTipo = evaluaciones.filter((e) => tipoDe(e) === tipo);
-      if (!delTipo.length) return '';
-      return `<optgroup label="${escapar(nombre)}">${delTipo
-        .map((e) => `<option value="${e.id}">${escapar(e.titulo)}${tipo === 'evaluacion' ? ` · ${escapar(e.fechaTexto)}` : ''}${enPreparacion(e) ? ' · en preparación' : ''}</option>`)
-        .join('')}</optgroup>`;
-    }).join('');
+    TIPOS.filter(([tipo]) => tipo !== 'simulacro').map(grupoDe).join('');
   $('evaluacion').value = evId;
   $('aviso-clave').hidden = !info.claveInsegura;
   $('pantalla-clave').hidden = true;
@@ -179,12 +187,15 @@ async function cargar() {
   try {
     const pedida = evId;
     const grupo = encodeURIComponent($('grupo').value);
+    // En un simulacro, el comparativo se pide a la vez (no lanza: sus fallas se quedan en su sección).
+    const comparativo = cargarComparativo(pedida, grupo);
     const nuevos = await llamar(pedida === RESUMEN ? `api/docente/simulador?grupo=${grupo}` : `api/docente/resumen?evaluacion=${encodeURIComponent(pedida)}&grupo=${grupo}`);
     if (pedida !== evId) return; // cambió de evaluación mientras llegaba
     datos = nuevos;
     $('error-panel').textContent = '';
     if (pedida === RESUMEN) pintarResumen();
     else pintarTodo();
+    await comparativo;
   } catch (e) {
     $('error-panel').textContent =
       e.estado === 401 ? 'La clave cambió o expiró. Recarga la página y vuelve a entrar.' : 'Se perdió la conexión con el servidor. Reintento en unos segundos.';
@@ -199,6 +210,8 @@ $('evaluacion').addEventListener('change', () => {
   escribir(PREFIJO + 'evaluacion-panel', evId);
   datos = null;
   ultimoControl = '';
+  comparativoAusente = false;
+  if (!esSimulacro(evId)) $('comparativo').hidden = true;
   $('control').innerHTML = '<p class="cargando">Cargando…</p>';
   $('vista-simulador').innerHTML = '<p class="cargando">Cargando…</p>';
   mostrarVista();
@@ -300,7 +313,13 @@ function pintarControl() {
     ${
       tipoDe(ev) === 'laboratorio'
         ? '<p class="control__nota">Laboratorio de sesión: arranca abierto para que cada alumno elija hacerlo aquí o en DataCamp. Aquí ves solo a quienes lo hacen en el simulador.</p>'
-        : ''
+        : tipoDe(ev) === 'simulacro'
+          ? `<p class="control__nota"><strong>Ensayo del examen final</strong>, sin pistas «¿Dónde se hace?». El asistente solo guía: explica qué pide la tarea y el concepto, no dice cómo se hace. «Revisar mi avance» da un diagnóstico sin receta ni enlaces de repaso; ${
+              ev.retro === 'completa'
+                ? 'cómo se resolvía cada punto, y dónde repasarlo, aparece al entregar.'
+                : 'con «Solo calificación» el alumno no ve cómo se resolvía cada punto al entregar.'
+            } Cuenta la primera entrega.</p>`
+          : ''
     }
     <div class="control__partes">${ev.partes.map(parte).join('')}</div>
     <div class="control__ajustes">
@@ -320,7 +339,9 @@ function pintarControl() {
           <button type="button" data-auto="true" data-foco="auto-si" aria-pressed="${ev.autorrevision}">Sí</button>
           <button type="button" data-auto="false" data-foco="auto-no" aria-pressed="${!ev.autorrevision}">No</button>
         </div>
-        <p class="ajuste__ayuda">Con «Sí», el alumno ve qué lleva bien y qué le falta antes de entregar.</p>
+        <p class="ajuste__ayuda">Con «Sí», el alumno ve qué lleva bien y qué le falta antes de entregar.${
+          tipoDe(ev) === 'simulacro' ? ' En un simulacro es solo el diagnóstico: no le dice cómo se hace.' : ''
+        }</p>
       </div>
       <div class="ajuste">
         <span class="ajuste__nombre" id="et-asistente">Asistente de IA en el laboratorio</span>
@@ -328,7 +349,9 @@ function pintarControl() {
           <button type="button" data-asistente="true" data-foco="asis-si" aria-pressed="${ev.asistente}">Sí</button>
           <button type="button" data-asistente="false" data-foco="asis-no" aria-pressed="${!ev.asistente}">No</button>
         </div>
-        <p class="ajuste__ayuda">Con «Sí», cada alumno puede hacerle hasta ${ev.maxPreguntasAsistente} preguntas a un asistente que ve su cuenta y lo orienta sin darle la respuesta. Lees cada conversación en «Ver».${
+        <p class="ajuste__ayuda">Con «Sí», cada alumno puede hacerle hasta ${ev.maxPreguntasAsistente} preguntas a un asistente que ve su cuenta y ${
+          tipoDe(ev) === 'simulacro' ? 'solo lo guía: le ayuda a entender qué pide la tarea, sin decirle cómo se hace ni qué valores poner' : 'lo orienta sin darle la respuesta'
+        }. Lees cada conversación en «Ver».${
           ev.asistenteListo ? '' : ' <strong>Falta la llave ANTHROPIC_API_KEY en el servidor: aunque esté en «Sí», los alumnos no lo ven.</strong>'
         }</p>
       </div>`
@@ -506,7 +529,7 @@ function pintarResumen() {
       <div class="metrica"><b>${datos.evaluaciones.reduce((s, ev) => s + ev.activos, 0)}</b><span>trabajando ahora en un laboratorio</span></div>
       <div class="metrica"><b>${datos.evaluaciones.reduce((s, ev) => s + (ev.conteos.practica?.entregaron ?? 0), 0)}</b><span>laboratorios entregados</span></div>
     </div>
-    <h2 class="seccion-panel">Laboratorios, prácticas y examen final <small>empezaron · en curso · entregaron · se actualiza cada 5 segundos</small></h2>
+    <h2 class="seccion-panel">${datos.evaluaciones.some((ev) => tipoDe(ev) === 'simulacro') ? 'Simulacros, laboratorios, prácticas y examen final' : 'Laboratorios, prácticas y examen final'} <small>empezaron · en curso · entregaron · se actualiza cada 5 segundos</small></h2>
     <div class="tabla-scroll">
       <table class="tabla-panel tabla-resumen">
         <thead><tr><th scope="col">Laboratorio</th><th scope="col">Estado</th><th scope="col" class="num">Ahora</th><th scope="col" class="num">Empezaron · en curso · entregaron</th><th scope="col" class="num">Promedio</th><th scope="col"><span class="solo-lectores">Acciones</span></th></tr></thead>
@@ -521,6 +544,161 @@ $('vista-simulador').addEventListener('click', (e) => {
   if (!id) return;
   $('evaluacion').value = id;
   $('evaluacion').dispatchEvent(new Event('change'));
+});
+
+/* --------------------------------------- los simulacros, lado a lado */
+
+// Para promediar: los simulacros del examen final (uno algo difícil y otro
+// fácil) con sus cifras del grupo y, alumno por alumno, su porcentaje y sus
+// minutos en cada uno. Solo aparece con un simulacro elegido. Si el servidor
+// todavía no tiene la ruta (404), la sección se esconde sin romper el panel.
+
+function esSimulacro(id) {
+  return tipoDe(evaluaciones.find((e) => e.id === id)) === 'simulacro';
+}
+
+/** Pide y pinta el comparativo. Nunca lanza: si falla la conexión, se queda lo último que se pintó. */
+async function cargarComparativo(pedida, grupo) {
+  const seccion = $('comparativo');
+  if (!esSimulacro(pedida) || comparativoAusente) {
+    seccion.hidden = true;
+    return;
+  }
+  try {
+    const c = await llamar(`api/docente/simulacros?grupo=${grupo}`);
+    if (pedida !== evId) return;
+    if (!Array.isArray(c.evaluaciones) || !Array.isArray(c.alumnos)) throw Object.assign(new Error('Sin comparativo'), { estado: 404 });
+    pintarComparativo(c);
+    seccion.hidden = false;
+  } catch (e) {
+    if (pedida !== evId) return;
+    if (e.estado === 404) {
+      comparativoAusente = true;
+      seccion.hidden = true;
+    }
+  }
+}
+
+/** `abierta` y `disponible` pueden venir como booleano o como `{ practica }`. */
+const deLaPractica = (x) => (x && typeof x === 'object' ? Boolean(x.practica) : Boolean(x));
+const numero = (x) => typeof x === 'number' && Number.isFinite(x);
+const puntosConSigno = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${decimal(Math.abs(d))}`;
+
+function pintarComparativo(c) {
+  const evs = c.evaluaciones;
+  const alumnos = [...c.alumnos].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  const r = c.resumen ?? {};
+  const registrados = alumnos.length;
+  const grupo = $('grupo').value;
+
+  const estado = (ev) =>
+    !deLaPractica(ev.disponible)
+      ? '<span class="estado-celda estado-celda--sin">En preparación</span>'
+      : deLaPractica(ev.abierta)
+        ? '<span class="estado-celda estado-celda--curso">Abierto</span>'
+        : `<span class="estado-celda estado-celda--sin">${icono('i-candado')} Cerrado</span>`;
+
+  const tarjeta = (ev) => {
+    const s = r.porEvaluacion?.[ev.id] ?? {};
+    const n = s.entregadas ?? 0;
+    const cifra = (dt, dd) => `<div><dt>${dt}</dt><dd>${dd}</dd></div>`;
+    return `<article class="hoja comparativo__tarjeta" aria-labelledby="cmp-${escapar(ev.id)}">
+      <div class="comparativo__cabeza"><h3 id="cmp-${escapar(ev.id)}">${escapar(ev.titulo)}</h3>${estado(ev)}</div>
+      ${
+        n
+          ? `<p class="comparativo__grande"><b>${numero(s.promedio) ? porciento(s.promedio) : '—'}</b><span>promedio del grupo</span></p>
+      <dl class="comparativo__cifras">
+        ${cifra('Lo entregaron', `<b>${n}</b> de ${registrados}`)}
+        ${cifra('Mediana <small>(la mitad sacó eso o más)</small>', numero(s.mediana) ? porciento(s.mediana) : '—')}
+        ${cifra(`Aprobaron (${APROBATORIO} % o más)`, `<b>${s.aprobados ?? 0}</b> de ${n}`)}
+        ${cifra('Tiempo (mediana)', numero(s.minutosMediana) ? `${s.minutosMediana} min` : '—')}
+        ${cifra(`Terminaron en ${ev.minutos ?? 60} min o menos`, `<b>${s.enTiempo ?? 0}</b> de ${n}`)}
+      </dl>`
+          : `<p class="sutil">Nadie lo ha entregado todavía${registrados ? ` (${registrados} registrados${grupo ? ` en ${escapar(grupo)}` : ''})` : ''}.</p>`
+      }
+    </article>`;
+  };
+
+  const primero = evs[0];
+  const ultimo = evs[evs.length - 1];
+  const ambos = () => {
+    if (!r.conTodos) {
+      return `<p class="sutil">Aparece en cuanto alguien entregue ${evs.length === 2 ? 'los dos simulacros' : evs.length > 2 ? `los ${evs.length} simulacros` : 'el simulacro'}. El promedio de los dos es la referencia para fijar la dificultad del examen final.</p>`;
+    }
+    const d = r.diferencia;
+    const lectura =
+      !numero(d) || evs.length < 2
+        ? ''
+        : d === 0
+          ? `En los dos sacaron, en promedio, lo mismo.`
+          : `En «${escapar(ultimo.titulo)}» sacaron, en promedio, <b>${decimal(Math.abs(d))} puntos ${d > 0 ? 'más' : 'menos'}</b> que en «${escapar(primero.titulo)}» (de 100).`;
+    return `<p class="comparativo__grande"><b>${numero(r.promedioCombinado) ? porciento(r.promedioCombinado) : '—'}</b><span>promedio de los dos · ${r.conTodos} alumno${r.conTodos === 1 ? '' : 's'}</span></p>
+      ${numero(d) && evs.length > 1 ? `<p class="comparativo__diferencia"><span>Diferencia</span> <b>${puntosConSigno(d)}</b> <small>${escapar(ultimo.titulo)} menos ${escapar(primero.titulo)}</small></p>` : ''}
+      ${lectura ? `<p>${lectura}</p>` : ''}
+      <p class="comparativo__clave">El promedio de los dos es la referencia para fijar la dificultad del examen final.</p>`;
+  };
+
+  const celdaPct = (e) =>
+    e && numero(e.porcentaje)
+      ? `<span class="estado-celda ${e.porcentaje < APROBATORIO ? 'estado-celda--debil' : 'estado-celda--entregada'}">${porciento(e.porcentaje)}</span>${
+          numero(e.tareasTotal) && e.tareasTotal ? ` <small class="sutil">${e.tareasCompletas ?? 0} de ${e.tareasTotal} tareas</small>` : ''
+        }`
+      : '<span class="sutil">—</span>';
+  const celdaMin = (e, ev) =>
+    e && numero(e.minutos)
+      ? `${e.minutos} min${numero(ev.minutos) && e.minutos > ev.minutos ? ` <small class="comparativo__fuera">pasó de ${ev.minutos}</small>` : ''}`
+      : '<span class="sutil">—</span>';
+  const columnas = 4 + evs.length * 2;
+
+  const html = `
+    <div class="comparativo__rejilla">
+      ${evs.map(tarjeta).join('')}
+      <article class="hoja comparativo__tarjeta comparativo__tarjeta--ambos" aria-labelledby="cmp-ambos">
+        <div class="comparativo__cabeza"><h3 id="cmp-ambos">Quienes entregaron los dos</h3></div>
+        ${ambos()}
+      </article>
+    </div>
+    <div class="tabla-scroll">
+      <table class="tabla-panel tabla-simulacros">
+        <caption class="solo-lectores">Porcentaje y minutos de cada alumno en cada simulacro, y su promedio. Ordenados por nombre.</caption>
+        <thead>
+          <tr>
+            <th scope="col" rowspan="2">Alumno</th><th scope="col" rowspan="2">Matrícula</th><th scope="col" rowspan="2">Grupo</th>
+            ${evs.map((ev) => `<th scope="colgroup" colspan="2" class="tabla-simulacros__ev">${escapar(ev.titulo)}</th>`).join('')}
+            <th scope="col" rowspan="2" class="num">Promedio</th>
+          </tr>
+          <tr>${evs.map((ev) => `<th scope="col" class="tabla-simulacros__ev">Calificación</th><th scope="col" class="num">Minutos</th>`).join('')}</tr>
+        </thead>
+        <tbody>${
+          alumnos.length
+            ? alumnos
+                .map((a) => {
+                  const entregas = a.entregas ?? {};
+                  return `<tr>
+              <td>${escapar(a.nombre)}</td>
+              <td class="mono">${escapar(a.matricula || '—')}</td>
+              <td>${escapar(a.grupo ?? '')}</td>
+              ${evs.map((ev) => `<td class="tabla-simulacros__ev">${celdaPct(entregas[ev.id])}</td><td class="num">${celdaMin(entregas[ev.id], ev)}</td>`).join('')}
+              <td class="num">${numero(a.promedio) ? `<strong>${porciento(a.promedio)}</strong>` : '<span class="sutil" aria-hidden="true">—</span><span class="solo-lectores">Le falta entregar al menos uno</span>'}</td>
+            </tr>`;
+                })
+                .join('')
+            : `<tr><td colspan="${columnas}">Todavía no hay alumnos registrados${grupo ? ` en ${escapar(grupo)}` : ''}.</td></tr>`
+        }</tbody>
+      </table>
+    </div>
+    <p class="sutil">«—» es que todavía no lo entrega. El promedio de cada alumno sale solo cuando entregó los dos. Los minutos van de que lo abrió a que lo entregó.</p>`;
+
+  // Como las estadísticas: solo se repinta si cambió algo (sin parpadeo y sin mover la lectura).
+  const cuerpo = $('comparativo-cuerpo');
+  if (cuerpo.dataset.firma !== html) {
+    cuerpo.dataset.firma = html;
+    cuerpo.innerHTML = html;
+  }
+}
+
+$('btn-csv-simulacros').addEventListener('click', () => {
+  window.open(`api/docente/simulacros.csv?grupo=${encodeURIComponent($('grupo').value)}&clave=${encodeURIComponent(clave)}`, '_blank');
 });
 
 /* ---------------------------------------------------------- estadísticas */

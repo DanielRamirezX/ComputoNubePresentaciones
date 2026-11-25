@@ -17,8 +17,13 @@
 //  - Los topes de minutos y de tareas dependen del tipo de la evaluación que
 //    usa el laboratorio (TIPOS en src/evaluaciones.js): un laboratorio de
 //    sesión dura hasta 55 min, una práctica integradora hasta 100…
+//  - Los simulacros del examen final (tipo 'simulacro', SIMULADOR.md §6.7):
+//    solo práctica; su laboratorio, sin pistas y con diagrama, y su rúbrica,
+//    con COMO completo y retro sin recetas (lo revisa verificar-labs.js, que
+//    además se prueba con un laboratorio falso). Un marcador no las dispara.
 //  - Servidor: una prueba de humo de app.js con un almacén temporal (todas
-//    las rutas del alumno y del panel, en todas las evaluaciones).
+//    las rutas del alumno y del panel, en todas las evaluaciones, y el
+//    comparativo de los simulacros con su CSV).
 // Si todavía no hay bancos o rúbricas, avisa y no falla: esa evaluación sale
 // como «en preparación».
 
@@ -363,6 +368,17 @@ await (async () => {
     }
     r = await pedir('GET', '/api/docente/simulador', undefined, docente);
     exigir(r.estado === 200 && r.json?.evaluaciones?.length === EVALUACIONES.filter((e) => tipoDe(e) !== 'evaluacion').length, `api/docente/simulador respondió ${r.estado}`);
+    // El comparativo de los simulacros del examen final y su CSV.
+    const simulacros = EVALUACIONES.filter((e) => tipoDe(e) === 'simulacro');
+    r = await pedir('GET', '/api/docente/simulacros?grupo=PRUEBA', undefined, docente);
+    exigir(
+      r.estado === 200 && r.json?.evaluaciones?.map((e) => e.id).join() === simulacros.map((e) => e.id).join() && r.json?.alumnos?.some((a) => a.id === alumno.id && a.promedio === null) && r.json?.resumen?.porEvaluacion,
+      `api/docente/simulacros respondió ${r.estado} ${r.json?.error ?? ''}`
+    );
+    r = await pedir('GET', '/api/docente/simulacros', undefined, {});
+    exigir(r.estado === 401, `api/docente/simulacros sin clave respondió ${r.estado} (debía ser 401)`);
+    r = await pedir('GET', '/api/docente/simulacros.csv?grupo=PRUEBA', undefined, docente);
+    exigir(r.estado === 200 && r.crudo.includes('promedio') && r.crudo.includes(alumno.nombre), `api/docente/simulacros.csv respondió ${r.estado}`);
     if (!fallos) bien(`El servidor atiende al alumno y al panel en las ${EVALUACIONES.length} evaluaciones (también las que siguen en preparación)`);
   } catch (e) {
     falla(`servidor: la prueba de humo tronó: ${e.stack ?? e}`);
@@ -380,6 +396,7 @@ console.log('\n=========== EVALUACIONES');
 }
 for (const ev of EVALUACIONES) {
   if (!Object.hasOwn(TIPOS, ev.tipo ?? '')) falla(`${ev.id}: su tipo «${ev.tipo}» no existe (${Object.keys(TIPOS).join(', ')})`);
+  if (tipoDe(ev) === 'simulacro' && (ev.teoria || !ev.lab)) falla(`${ev.id}: un simulacro del examen final es solo parte práctica (teoria: null y un lab)`);
   const partes = [];
   if (ev.teoria) partes.push(`teórica ${TEORIA.has(ev.teoria) ? 'lista' : 'EN PREPARACIÓN'}`);
   if (ev.lab) partes.push(`práctica ${RUBRICAS.has(ev.lab) && LABS.has(ev.lab) ? 'lista' : 'EN PREPARACIÓN'}`);
