@@ -10,6 +10,17 @@
 //   resumenDe(arq, estados)                → { total, hechas, listas }   (sin las de bono)
 //   piezasDe(arq)                          → la lista plana de lo que tiene estado (para la lista en texto)
 //   svgArquitectura(arq, estados, opciones) → el SVG como texto, autosuficiente
+//   recursosDe(arq, cuenta)                → { id: [ids de AWS] } de las piezas con `recursos(cuenta)`
+//   fallasPorPieza(arq, cuenta, fallas)    → { id: [ids de falla] }: qué piezas tocan una falla
+//
+// Lo configurado y dónde se corta (2026-11-27): una pieza o flecha puede traer
+// `recursos(cuenta)` → los ids de AWS que representa en la cuenta (sg-…,
+// lt-…, el ARN del balanceador…; las reglas de un grupo de seguridad en un
+// sentido van como «sg-…:entrada» o «sg-…:salida»). Con eso el modal muestra
+// lo que el alumno configuró (consola/describir.js) y, con las fallas de
+// consola/fallas.js, svgArquitectura resalta en rojo dónde se corta el tráfico
+// (`opciones.fallas`) y puede cambiar el detalle de cada nodo por lo que de
+// verdad tiene la cuenta (`opciones.detalles`).
 //
 // Además: TIPOS (el catálogo de contenedores y nodos), CATEGORIAS, ESTADOS (sus
 // textos), CELDA (el tamaño de la celda en px) y marcaSvg(estado) (la marca de
@@ -327,6 +338,43 @@ export function estadosDe(arq, cuenta, revision = null) {
   return estados;
 }
 
+/**
+ * Los recursos de la cuenta que representa cada pieza o flecha con
+ * `recursos(cuenta)`: { id: ['sg-…', 'arn:…'] }. Como `hecho`, nunca truena:
+ * si lanza o no devuelve una lista, esa pieza no representa nada todavía.
+ */
+export function recursosDe(arq, cuenta) {
+  const salida = {};
+  const leer = (p) => {
+    if (typeof p.recursos !== 'function' || !cuenta) return [];
+    try {
+      const r = p.recursos(cuenta);
+      return Array.isArray(r) ? [...new Set(r.filter((x) => typeof x === 'string' && x))] : [];
+    } catch {
+      return [];
+    }
+  };
+  for (const p of listaPiezas(arq)) if (typeof p.recursos === 'function') salida[p.id] = leer(p);
+  for (const f of listaFlechas(arq)) if (typeof f.recursos === 'function') salida[idFlecha(f)] = leer(f);
+  return salida;
+}
+
+/**
+ * Qué piezas y flechas tocan alguna de las `fallas` (las de consola/fallas.js:
+ * [{ id, recursos }]): { idPieza: [idFalla] }. Una pieza toca una falla si
+ * alguno de sus recursos está entre los recursos de la falla.
+ */
+export function fallasPorPieza(arq, cuenta, fallas) {
+  const salida = {};
+  const lista = Array.isArray(fallas) ? fallas.filter((f) => f && Array.isArray(f.recursos)) : [];
+  if (!lista.length) return salida;
+  for (const [id, recursos] of Object.entries(recursosDe(arq, cuenta))) {
+    const suyas = lista.filter((f) => f.recursos.some((r) => recursos.includes(r))).map((f) => f.id);
+    if (suyas.length) salida[id] = suyas;
+  }
+  return salida;
+}
+
 /** { total, hechas, listas } de las piezas y flechas con `hecho` que no son bono. */
 export function resumenDe(arq, estados = {}) {
   const cuentan = piezasDe(arq).filter((p) => !p.bono);
@@ -357,10 +405,14 @@ function etiquetaContenedor(p, x, y, w, conMarca) {
   return { izq, base: y + 19, etq: etq.texto, cortada: etq.cortado, det: det?.texto ?? null, caja: { x1: x + 4, y1: y + 3, x2: izq + ancho + 4, y2: y + 27 } };
 }
 
-/** Lo que ocupa cada pieza en px. */
-function geometria(arq) {
+/**
+ * Lo que ocupa cada pieza en px. `detalles` ({ id: texto }) cambia el detalle
+ * de esa pieza por otro (lo que de verdad tiene la cuenta); se recorta igual.
+ */
+function geometria(arq, detalles = null) {
   const g = new Map();
-  for (const p of listaPiezas(arq)) {
+  for (const original of listaPiezas(arq)) {
+    const p = detalles && Object.hasOwn(detalles, original.id) && detalles[original.id] != null ? { ...original, detalle: String(detalles[original.id]) } : original;
     if (!TIPOS[p.tipo] || typeof p.id !== 'string') continue;
     if (esContenedor(p)) {
       const x = Number(p.col) * W;
@@ -717,6 +769,7 @@ function revisarPendiente(p, quien, mal) {
   if (p.checks != null && !(Array.isArray(p.checks) && p.checks.length && p.checks.every((c) => typeof c === 'string' && c))) mal(`${quien}: checks debe ser una lista de ids`);
   if (p.bono != null && typeof p.bono !== 'boolean') mal(`${quien}: bono es true o false`);
   if (p.bono === true && typeof p.hecho !== 'function') mal(`${quien}: es de bono, pero no tiene hecho`);
+  if (p.recursos != null && typeof p.recursos !== 'function') mal(`${quien}: recursos debe ser una función (cuenta) → [ids]`);
 }
 
 /* ============================================================ dibujo */
@@ -730,7 +783,8 @@ const COLOR = {
   foco: '#0972d3',
   creado: '#0972d3',
   pendiente: '#f2a40c',
-  listo: '#1d8102'
+  listo: '#1d8102',
+  falla: '#d91515'
 };
 
 const ESTILO_CONTENEDOR = {
@@ -770,6 +824,10 @@ const CSS = `
 .arq-svg .arq-flecha:hover .arq-foco{stroke:rgba(9,114,211,.25);stroke-width:9;fill:none}
 .arq-svg .arq-flecha:focus-visible .arq-foco,.arq-svg .arq-flecha.arq-elegida .arq-foco{stroke:rgba(9,114,211,.35);stroke-width:10;fill:none}
 @media (prefers-reduced-motion:no-preference){.arq-svg .arq-foco{transition:stroke .12s,fill .12s}}
+.arq-svg .arq-falla-marco{fill:rgba(217,21,21,.07);stroke:${COLOR.falla};stroke-width:2.5}
+.arq-svg .arq-falla-borde{fill:none;stroke:${COLOR.falla};stroke-width:3}
+.arq-svg .arq-linea-falla{fill:none;stroke:${COLOR.falla};stroke-width:3;stroke-dasharray:7 4}
+.arq-svg .arq-punta-falla path{fill:${COLOR.falla}}
 `
   .trim()
   .replace(/\n/g, '');
@@ -784,6 +842,33 @@ function marca(estado, x, y, r = 8) {
   return '';
 }
 
+/** La marca de «aquí se corta»: un círculo rojo con una X (nunca solo el color). */
+function marcaFalla(x, y, r = 8.5) {
+  const k = r * 0.38;
+  return `<g transform="translate(${n(x)} ${n(y)})" aria-hidden="true"><circle r="${r}" fill="${COLOR.falla}" stroke="#fff" stroke-width="1.5"/><path d="M${n(-k)} ${n(-k)}L${n(k)} ${n(k)}M${n(k)} ${n(-k)}L${n(-k)} ${n(k)}" stroke="#fff" stroke-width="2" stroke-linecap="round"/></g>`;
+}
+
+/** La marca de «aquí se corta» como un SVG suelto (para la leyenda). */
+export function marcaFallaSvg(tamano = 16) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-9 -9 18 18" width="${tamano}" height="${tamano}" aria-hidden="true" focusable="false">${marcaFalla(0, 0, 8)}</svg>`;
+}
+
+/** Un punto a esa fracción del recorrido de una flecha. */
+function puntoEn(pts, fraccion) {
+  let falta = largo(pts) * fraccion;
+  for (let i = 1; i < pts.length; i++) {
+    const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    if (falta <= l || i === pts.length - 1) {
+      const t = l ? Math.min(1, falta / l) : 0;
+      return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t };
+    }
+    falta -= l;
+  }
+  return pts[0];
+}
+
+const AVISO_FALLA = ' · aquí se corta el tráfico';
+
 /** La marca de un estado como un SVG suelto (para la leyenda del modal y de la vista previa). */
 export function marcaSvg(estado, tamano = 16) {
   if (!ESTADOS[estado]) return '';
@@ -793,9 +878,9 @@ export function marcaSvg(estado, tamano = 16) {
 const textoEstado = (estado) => (estado ? ESTADOS[estado]?.nombre.toLowerCase() ?? '' : '');
 
 /** Los atributos de una pieza que el modal escucha. */
-function atributosPieza(id, estado, etiqueta, bono, elegida, clases) {
-  const aria = `${etiqueta}: ${textoEstado(estado)}${bono ? ' (bono)' : ''}`;
-  return `class="${clases}${elegida ? ' arq-elegida' : ''}" data-pieza="${esc(id)}" data-estado="${estado}" tabindex="0" role="button" aria-label="${esc(aria)}"${elegida ? ' aria-pressed="true"' : ''}`;
+function atributosPieza(id, estado, etiqueta, bono, elegida, clases, conFalla = false) {
+  const aria = `${etiqueta}: ${textoEstado(estado)}${bono ? ' (bono)' : ''}${conFalla ? AVISO_FALLA : ''}`;
+  return `class="${clases}${elegida ? ' arq-elegida' : ''}${conFalla ? ' arq-con-falla' : ''}" data-pieza="${esc(id)}" data-estado="${estado}"${conFalla ? ' data-falla="1"' : ''} tabindex="0" role="button" aria-label="${esc(aria)}"${elegida ? ' aria-pressed="true"' : ''}`;
 }
 
 const pill = (x, y) =>
@@ -803,7 +888,7 @@ const pill = (x, y) =>
 
 const placa = (c) => `<rect class="arq-placa" x="${n(c.x1)}" y="${n(c.y1)}" width="${n(c.x2 - c.x1)}" height="${n(c.y2 - c.y1)}" rx="4"/>`;
 
-function dibujarContenedor(e, estado, elegida, conts) {
+function dibujarContenedor(e, estado, elegida, conts, conFalla = false) {
   const { p, x, y, w, h } = e;
   const est = ESTILO_CONTENEDOR[p.tipo];
   const falta = estado === 'falta';
@@ -812,11 +897,12 @@ function dibujarContenedor(e, estado, elegida, conts) {
   const borde = falta ? COLOR.falta : est.borde;
   const guion = falta ? '6 4' : est.guion;
   const relleno = falta ? (est.relleno === 'none' ? 'none' : '#f7f8f9') : est.relleno;
-  const titulo = `${p.etiqueta}${p.detalle ? ` · ${p.detalle}` : ''}${estado ? ` · ${ESTADOS[estado].nombre}` : ''}${p.bono ? ' · bono' : ''}`;
+  const titulo = `${p.etiqueta}${p.detalle ? ` · ${p.detalle}` : ''}${estado ? ` · ${ESTADOS[estado].nombre}` : ''}${p.bono ? ' · bono' : ''}${conFalla ? AVISO_FALLA : ''}`;
   const partes = [
     `<title>${esc(titulo)}</title>`,
     `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${est.rx}" fill="${relleno}" stroke="${borde}" stroke-width="${est.ancho}"${guion ? ` stroke-dasharray="${guion}"` : ''}/>`
   ];
+  if (conFalla) partes.push(`<rect class="arq-falla-borde" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${est.rx}"/>`);
   if (estado && relleno === 'none') partes.push(`<rect class="arq-golpe" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${est.rx}"/>`);
   if (estado) partes.unshift(`<rect class="arq-foco" x="${n(x - 3)}" y="${n(y - 3)}" width="${n(w + 6)}" height="${n(h + 6)}" rx="${est.rx + 3}"/>`);
   const cajaTexto = { x1: l.izq - 3, y1: l.base - 13, x2: l.caja.x2, y2: l.base + 5 };
@@ -828,24 +914,24 @@ function dibujarContenedor(e, estado, elegida, conts) {
     }</text>`
   );
   if (p.bono) partes.push(pill(l.caja.x2 + 6, y + 6));
+  if (conFalla) partes.push(marcaFalla(x + w - 14, y + 14, 8));
   const etq = `${p.etiqueta}${p.detalle ? ` ${p.detalle}` : ''}`;
   const clases = `arq-contenedor${falta ? ' arq-falta' : ''}`;
-  return estado ? `<g ${atributosPieza(p.id, estado, etq, p.bono, elegida, clases)}>${partes.join('')}</g>` : `<g class="arq-contenedor">${partes.join('')}</g>`;
+  return estado ? `<g ${atributosPieza(p.id, estado, etq, p.bono, elegida, clases, conFalla)}>${partes.join('')}</g>` : `<g class="arq-contenedor">${partes.join('')}</g>`;
 }
 
-function dibujarNodo(e, estado, elegida, conts) {
+function dibujarNodo(e, estado, elegida, conts, conFalla = false) {
   const { p, cx, iy, y0 } = e;
   const tipo = TIPOS[p.tipo];
   const falta = estado === 'falta';
   const x1 = cx - ICONO / 2;
   const partes = [];
-  const titulo = `${p.etiqueta}${p.detalle ? ` · ${p.detalle}` : ''} (${tipo.nombre})${estado ? ` · ${ESTADOS[estado].nombre}` : ''}${p.bono ? ' · bono' : ''}`;
+  const titulo = `${p.etiqueta}${p.detalle ? ` · ${p.detalle}` : ''} (${tipo.nombre})${estado ? ` · ${ESTADOS[estado].nombre}` : ''}${p.bono ? ' · bono' : ''}${conFalla ? AVISO_FALLA : ''}`;
   partes.push(`<title>${esc(titulo)}</title>`);
-  if (estado) {
-    const fx1 = Math.min(e.texto.x1, e.icono.x1) - 4;
-    const fx2 = Math.max(e.texto.x2, e.icono.x2) + 4;
-    partes.push(`<rect class="arq-foco" x="${n(fx1)}" y="${n(y0 + 2)}" width="${n(fx2 - fx1)}" height="${n(e.abajo - y0 + 2)}" rx="8"/>`);
-  }
+  const fx1 = Math.min(e.texto.x1, e.icono.x1) - 4;
+  const fx2 = Math.max(e.texto.x2, e.icono.x2) + 4;
+  if (estado) partes.push(`<rect class="arq-foco" x="${n(fx1)}" y="${n(y0 + 2)}" width="${n(fx2 - fx1)}" height="${n(e.abajo - y0 + 2)}" rx="8"/>`);
+  if (conFalla) partes.push(`<rect class="arq-falla-marco" x="${n(fx1)}" y="${n(y0 + 2)}" width="${n(fx2 - fx1)}" height="${n(e.abajo - y0 + 2)}" rx="8"/>`);
   if (falta) {
     partes.push(`<rect x="${n(x1)}" y="${n(iy)}" width="${ICONO}" height="${ICONO}" rx="7" fill="#f4f5f7" stroke="${COLOR.falta}" stroke-width="1.5" stroke-dasharray="4 3"/>`);
   } else {
@@ -860,13 +946,14 @@ function dibujarNodo(e, estado, elegida, conts) {
   e.lineas.forEach((l, i) => partes.push(`<text x="${n(cx)}" y="${n(e.bases[i])}" text-anchor="middle" class="arq-etq">${esc(l)}</text>`));
   if (e.det) partes.push(`<text x="${n(cx)}" y="${n(e.baseDet)}" text-anchor="middle" class="arq-det">${esc(e.det)}</text>`);
   if (estado && !falta) partes.push(marca(estado, x1 + ICONO, iy, 8.5));
+  if (conFalla) partes.push(marcaFalla(x1, iy, 8.5));
   if (p.bono) partes.push(pill(x1 - 38, iy + 2));
   const etq = `${p.etiqueta}${p.detalle ? ` ${p.detalle}` : ''}`;
   const clases = `arq-nodo${falta ? ' arq-falta' : ''}`;
-  return estado ? `<g ${atributosPieza(p.id, estado, etq, p.bono, elegida, clases)}>${partes.join('')}</g>` : `<g class="arq-nodo">${partes.join('')}</g>`;
+  return estado ? `<g ${atributosPieza(p.id, estado, etq, p.bono, elegida, clases, conFalla)}>${partes.join('')}</g>` : `<g class="arq-nodo${conFalla ? ' arq-con-falla' : ''}">${partes.join('')}</g>`;
 }
 
-function dibujarFlecha(f, g, estados, elegida) {
+function dibujarFlecha(f, g, estados, elegida, conFalla = false) {
   const pts = trazo(f, g);
   if (!pts) return '';
   const id = idFlecha(f);
@@ -881,13 +968,22 @@ function dibujarFlecha(f, g, estados, elegida) {
   const partes = [];
   const nombre = (pid) => g.get(pid)?.p.etiqueta ?? pid;
   const etq = `Conexión ${nombre(f.de)} → ${nombre(f.a)}${t.texto ? ` (${t.texto})` : ''}`;
-  if (conEstado) partes.push(`<title>${esc(`${etq} · ${ESTADOS[estado ?? 'falta'].nombre}${f.bono ? ' · bono' : ''}`)}</title>`, `<path class="arq-foco" d="${d}"/>`, `<path class="arq-golpe" d="${d}"/>`);
-  partes.push(`<path class="arq-linea" d="${d}" marker-end="url(#${falta || tenue ? 'arq-punta-tenue' : 'arq-punta'})"/>`);
-  if (t.texto) partes.push(`<text class="arq-flecha-texto" x="${n(t.xTexto)}" y="${n(m.y + 4)}" text-anchor="middle">${esc(t.texto)}</text>`);
+  if (conEstado) partes.push(`<title>${esc(`${etq} · ${ESTADOS[estado ?? 'falta'].nombre}${f.bono ? ' · bono' : ''}${conFalla ? AVISO_FALLA : ''}`)}</title>`, `<path class="arq-foco" d="${d}"/>`, `<path class="arq-golpe" d="${d}"/>`);
+  else if (conFalla) partes.push(`<title>${esc(`${etq}${AVISO_FALLA}`)}</title>`);
+  partes.push(
+    conFalla
+      ? `<path class="arq-linea-falla" d="${d}" marker-end="url(#arq-punta-falla)"/>`
+      : `<path class="arq-linea" d="${d}" marker-end="url(#${falta || tenue ? 'arq-punta-tenue' : 'arq-punta'})"/>`
+  );
+  if (t.texto) partes.push(`<text class="arq-flecha-texto" x="${n(t.xTexto)}" y="${n(m.y + 4)}" text-anchor="middle"${conFalla ? ` style="fill:${COLOR.falla}"` : ''}>${esc(t.texto)}</text>`);
   if (conEstado) partes.push(marca(estado ?? 'falta', t.texto ? t.xMarca : m.x, m.y, 7));
+  if (conFalla) {
+    const q = puntoEn(pts, 0.22);
+    partes.push(marcaFalla(q.x, q.y, 8));
+  }
   if (f.bono) partes.push(pill(t.caja.x2 + 4, m.y - 8));
-  const clases = `arq-flecha${f.tipo === 'apoyo' ? ' arq-apoyo' : ''}${falta ? ' arq-falta' : ''}${tenue ? ' arq-tenue' : ''}`;
-  return conEstado ? `<g ${atributosPieza(id, estado ?? 'falta', etq, f.bono, elegida, clases)}>${partes.join('')}</g>` : `<g class="${clases}">${partes.join('')}</g>`;
+  const clases = `arq-flecha${f.tipo === 'apoyo' ? ' arq-apoyo' : ''}${falta && !conFalla ? ' arq-falta' : ''}${tenue && !conFalla ? ' arq-tenue' : ''}`;
+  return conEstado ? `<g ${atributosPieza(id, estado ?? 'falta', etq, f.bono, elegida, clases, conFalla)}>${partes.join('')}</g>` : `<g class="${clases}${conFalla ? ' arq-con-falla' : ''}">${partes.join('')}</g>`;
 }
 
 /**
@@ -897,9 +993,15 @@ function dibujarFlecha(f, g, estados, elegida) {
  *
  * opciones.elegida: el id de la pieza o flecha que se resalta.
  * opciones.etiqueta: el aria-label del SVG (por omisión, «Diagrama: <título>»).
+ * opciones.fallas: las piezas y flechas donde se corta el tráfico (un objeto
+ *   { id: […] } como el de fallasPorPieza, o una lista de ids): van en rojo con
+ *   una X.
+ * opciones.detalles: { id: texto } para cambiar el detalle de esos nodos y
+ *   contenedores por lo que de verdad tiene la cuenta.
  */
 export function svgArquitectura(arq, estados = {}, opciones = {}) {
-  const g = geometria(arq);
+  const g = geometria(arq, opciones.detalles ?? null);
+  const conFallas = new Set(Array.isArray(opciones.fallas) ? opciones.fallas : Object.keys(opciones.fallas ?? {}));
   const ancho = Number(arq?.columnas) * W || W;
   const alto = Number(arq?.filas) * H || H;
   const est = (id) => (Object.hasOwn(estados ?? {}, id) ? estados[id] : null);
@@ -929,11 +1031,12 @@ export function svgArquitectura(arq, estados = {}, opciones = {}) {
     '<defs>',
     '<marker id="arq-punta" class="arq-punta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0.5L10 5L0 9.5z"/></marker>',
     '<marker id="arq-punta-tenue" class="arq-punta-tenue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0.5L10 5L0 9.5z"/></marker>',
+    '<marker id="arq-punta-falla" class="arq-punta-falla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0.5L10 5L0 9.5z"/></marker>',
     '</defs>',
     `<rect class="arq-fondo" x="0" y="0" width="${n(ancho)}" height="${n(alto)}"/>`,
-    ...orden.map((e) => dibujarContenedor(e, todos[e.p.id], elegida === e.p.id, conts)),
-    ...listaFlechas(arq).map((f) => dibujarFlecha(f, g, todos, elegida === idFlecha(f))),
-    ...nodos.map((e) => dibujarNodo(e, todos[e.p.id], elegida === e.p.id, conts)),
+    ...orden.map((e) => dibujarContenedor(e, todos[e.p.id], elegida === e.p.id, conts, conFallas.has(e.p.id))),
+    ...listaFlechas(arq).map((f) => dibujarFlecha(f, g, todos, elegida === idFlecha(f), conFallas.has(idFlecha(f)))),
+    ...nodos.map((e) => dibujarNodo(e, todos[e.p.id], elegida === e.p.id, conts, conFallas.has(e.p.id))),
     '</svg>'
   ].join('');
 }

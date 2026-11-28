@@ -29,6 +29,7 @@ import {
   versionDePlantilla
 } from '../../public/consola/modelo.js';
 import { analizarUserData, gruposPermitenDesde, probarPagina } from '../../public/consola/red.js';
+import { causaDestinos } from '../../public/consola/fallas.js';
 import { LAB, datosLab } from '../../public/labs/lab-s6.js';
 import { armar, check, contiene, describirEntrada, httpAbierto, lista, preparar } from './comun.js';
 
@@ -429,7 +430,10 @@ function revisarGrupo(e, x, el) {
     const cuenta = tg.destinos.map((d) => `${d.id} ${d.salud}`).join(', ');
     // El grupo con chequeo ELB reemplaza una y otra vez las que el balanceador marca unhealthy.
     const ciclando = (asg?.actividad ?? []).filter((y) => /ELB system health check failure/.test(y.causa ?? '')).length >= 2;
-    if (malo?.motivo) retroSanos = `${tg.nombre} tiene: ${cuenta}. ${malo.id} falla por ${malo.motivo.codigo} («${malo.motivo.descripcion}»): revisa que el grupo de seguridad de las instancias deje entrar el 80 desde el balanceador y que el user data de la plantilla instale Apache.`;
+    // Si el simulador encontró dónde se corta el camino, eso es lo que se dice (consola/fallas.js).
+    const falla = causaDestinos(estado, tg.arn);
+    if (falla) retroSanos = `${tg.nombre} tiene: ${cuenta}. ${falla.detalle}`;
+    else if (malo?.motivo) retroSanos = `${tg.nombre} tiene: ${cuenta}. ${malo.id} falla por ${malo.motivo.codigo} («${malo.motivo.descripcion}»): revisa que el grupo de seguridad de las instancias deje entrar el 80 desde el balanceador y que el user data de la plantilla instale Apache.`;
     else if (ciclando) retroSanos = `${tg.nombre} tiene: ${cuenta}. El grupo está reemplazando instancias una y otra vez porque el balanceador las marca unhealthy (míralo en Activity): ninguna llega a contestar en el puerto 80. Revisa el grupo de seguridad de la plantilla (HTTP 80 desde el balanceador) y su user data; corrige con una versión nueva de la plantilla.`;
     else if (tg.destinos.some((d) => d.salud === 'initial')) retroSanos = `${tg.nombre} tiene: ${cuenta}. Las que dicen initial están pasando sus primeros health checks: espera unos segundos y vuelve a revisar.`;
     else retroSanos = `${tg.nombre} tiene: ${cuenta}. Se piden al menos dos healthy: con mínimo y deseado de ${x.minimo}, el grupo mantiene dos instancias (una por zona).`;

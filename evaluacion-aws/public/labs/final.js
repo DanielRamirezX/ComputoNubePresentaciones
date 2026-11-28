@@ -277,6 +277,36 @@ export const LAB = {
       (e.dynamodb?.tablas ?? []).some((t) => conLlave(t.etiquetas)) ||
       (e.buckets ?? []).some((b) => conLlave(b.etiquetas));
 
+    // `recursos(e)`: qué ids de la cuenta representa cada pieza (para mostrar lo
+    // configurado y resaltar dónde se corta el tráfico; ver public/arquitectura.js).
+    // Solo señala lo que ya existe; lo que describir.js no conoce (DynamoDB, KMS,
+    // el ciclo de vida, IAM, las etiquetas, los costos) se queda sin `recursos`.
+    // La zona A es la primera (en orden alfabético) en la que hay algo; la B, la segunda.
+    const enZona = (lista, k) => {
+      const azs = [...new Set(lista.map((s) => s.az))].sort();
+      return lista.filter((s) => s.az === azs[k]).map((s) => s.id);
+    };
+    const sgsAlb = (e) => albs(e).flatMap((b) => b.gruposSeguridad ?? []);
+    const miembros = (e) => asgs(e).flatMap((g) => (g.instancias ?? []).map((m) => (e.instancias ?? []).find((i) => i.id === m.id)).filter((i) => i && i.estado !== 'terminated'));
+    const plantillasUsadas = (e) => {
+      const ids = new Set(asgs(e).map((g) => g.plantilla?.id));
+      const todas = e.autoscaling?.plantillas ?? [];
+      const usadas = todas.filter((p) => ids.has(p.id));
+      return usadas.length ? usadas : todas;
+    };
+    const sgsWeb = (e) => [
+      ...new Set([
+        ...miembros(e).flatMap((i) => i.gruposSeguridad ?? []),
+        ...plantillasUsadas(e).flatMap((p) => p.versiones?.find((v) => v.numero === p.versionDefault)?.datos?.gruposSeguridad ?? [])
+      ])
+    ];
+    const sentido = (ids, s) => ids.map((id) => `${id}:${s}`);
+    const servidoresEnZona = (e, k) => {
+      const lista = miembros(e);
+      const azs = [...new Set(lista.map((i) => i.az))].sort();
+      return lista.filter((i) => i.az === azs[k]).map((i) => i.id);
+    };
+
     return {
       titulo: 'Envíos Huasteca en AWS',
       objetivo: 'La página de rastreo sigue en línea aunque falle un servidor o una zona; las guías y las fotos de entrega quedan protegidas, TI se entera de los problemas y el gasto está a la vista.',
@@ -286,22 +316,23 @@ export const LAB = {
         // La región, la VPC, las dos zonas (el alumno elige cuáles) y sus cuatro subredes.
         { id: 'region', tipo: 'nube', etiqueta: 'Región N. Virginia', detalle: 'us-east-1', col: 0.1, fila: 1, ancho: 10.3, alto: 5.78 },
         { id: 'vpc', tipo: 'vpc', etiqueta: 'VPC de la empresa', detalle: x.vpcCidr, en: 'region', col: 0.25, fila: 1.4, ancho: 6.2, alto: 5.26,
-          tarea: 'red', checks: ['vpc'], hecho: (e) => (e.vpcs ?? []).some((v) => !v.porDefecto && v.cidr === x.vpcCidr) },
+          tarea: 'red', checks: ['vpc'], hecho: (e) => (e.vpcs ?? []).some((v) => !v.porDefecto && v.cidr === x.vpcCidr),
+          recursos: (e) => (e.vpcs ?? []).filter((v) => !v.porDefecto && v.cidr === x.vpcCidr).map((v) => v.id) },
         { id: 'zona-a', tipo: 'az', etiqueta: 'Zona A', detalle: 'p. ej. us-east-1a', en: 'vpc', col: 0.4, fila: 2.5, ancho: 2.9, alto: 4.04 },
         { id: 'zona-b', tipo: 'az', etiqueta: 'Zona B', detalle: 'p. ej. us-east-1b', en: 'vpc', col: 3.4, fila: 2.5, ancho: 2.9, alto: 4.04 },
         // «A» se cumple con una subred de ese tipo; «B», con subredes en dos zonas distintas.
         // Pública: sale a internet por un Internet Gateway. Privada: no, pero sale por un NAT.
         { id: 'publica-a', tipo: 'subred-publica', etiqueta: 'Subred pública', en: 'zona-a', col: 0.55, fila: 2.9, ancho: 2.6, alto: 1.45,
-          tarea: 'red', checks: ['publicas'], hecho: (e) => publicas(e).length >= 1 },
+          tarea: 'red', checks: ['publicas'], hecho: (e) => publicas(e).length >= 1, recursos: (e) => enZona(publicas(e), 0) },
         { id: 'publica-b', tipo: 'subred-publica', etiqueta: 'Subred pública', en: 'zona-b', col: 3.55, fila: 2.9, ancho: 2.6, alto: 1.45,
-          tarea: 'red', checks: ['publicas'], hecho: (e) => zonas(publicas(e)) >= 2 },
+          tarea: 'red', checks: ['publicas'], hecho: (e) => zonas(publicas(e)) >= 2, recursos: (e) => enZona(publicas(e), 1) },
         { id: 'privada-a', tipo: 'subred-privada', etiqueta: 'Subred privada', en: 'zona-a', col: 0.55, fila: 4.5, ancho: 2.6, alto: 1.92,
-          tarea: 'red', checks: ['privadas'], hecho: (e) => privadas(e).length >= 1 },
+          tarea: 'red', checks: ['privadas'], hecho: (e) => privadas(e).length >= 1, recursos: (e) => enZona(privadas(e), 0) },
         { id: 'privada-b', tipo: 'subred-privada', etiqueta: 'Subred privada', en: 'zona-b', col: 3.55, fila: 4.5, ancho: 2.6, alto: 1.92,
-          tarea: 'red', checks: ['privadas'], hecho: (e) => zonas(privadas(e)) >= 2 },
+          tarea: 'red', checks: ['privadas'], hecho: (e) => zonas(privadas(e)) >= 2, recursos: (e) => enZona(privadas(e), 1) },
         // El grupo de Auto Scaling cruza las dos zonas (punteado, sin relleno).
         { id: 'asg', tipo: 'grupo', etiqueta: 'Grupo de Auto Scaling', detalle: `${x.asg} · 2 o más`, en: 'vpc', col: 0.65, fila: 4.85, ancho: 5.45, alto: 1.45,
-          tarea: 'rastreo', checks: ['asg', 'chequeo-elb'], hecho: (e) => asgs(e).length > 0 },
+          tarea: 'rastreo', checks: ['asg', 'chequeo-elb'], hecho: (e) => asgs(e).length > 0, recursos: (e) => asgs(e).map((g) => g.arn ?? g.nombre) },
         // Lo que vive en la cuenta, no en una región.
         { id: 'global', tipo: 'grupo', etiqueta: 'Toda la cuenta (global)', col: 0.1, fila: 7.1, ancho: 10.3, alto: 1.45 },
 
@@ -312,30 +343,36 @@ export const LAB = {
         // La entrada. El Internet Gateway y el NAT son de la tarea 1, pero los
         // marcan las subredes (pública = sale por el IGW; privada = sale por el NAT).
         // El NAT va a nivel de VPC a propósito: dónde vive es parte del examen.
-        { id: 'igw', tipo: 'igw', etiqueta: 'Internet Gateway', en: 'vpc', col: 2.85, fila: 1.5 },
-        { id: 'nat', tipo: 'nat', etiqueta: 'NAT gateway', detalle: 'salida a internet', en: 'vpc', col: 4.5, fila: 1.5 },
+        { id: 'igw', tipo: 'igw', etiqueta: 'Internet Gateway', en: 'vpc', col: 2.85, fila: 1.5,
+          recursos: (e) => { const ids = propias(e); return (e.igws ?? []).filter((g) => ids.has(g.vpcId)).map((g) => g.id); } },
+        { id: 'nat', tipo: 'nat', etiqueta: 'NAT gateway', detalle: 'salida a internet', en: 'vpc', col: 4.5, fila: 1.5,
+          recursos: (e) => { const ids = propias(e); return (e.nats ?? []).filter((n) => ids.has(n.vpcId) && n.estado !== 'deleted').map((n) => n.id); } },
         { id: 'alb', tipo: 'alb', etiqueta: 'Balanceador', detalle: x.alb, en: 'vpc', col: 2.85, fila: 3.25,
-          tarea: 'rastreo', checks: ['alb', 'pagina'], hecho: (e) => albs(e).length > 0 },
+          tarea: 'rastreo', checks: ['alb', 'pagina'], hecho: (e) => albs(e).length > 0, recursos: (e) => albs(e).flatMap((b) => [b.arn, ...(b.gruposSeguridad ?? [])]) },
         { id: 'tg', tipo: 'grupo-destino', etiqueta: 'Grupo de destino', detalle: x.tg, en: 'publica-b', col: 4.5, fila: 3.25,
-          tarea: 'rastreo', checks: ['sanos'], hecho: (e) => { const ids = propias(e); return (e.elb?.gruposDestino ?? []).some((t) => ids.has(t.vpcId)); } },
+          tarea: 'rastreo', checks: ['sanos'], hecho: (e) => { const ids = propias(e); return (e.elb?.gruposDestino ?? []).some((t) => ids.has(t.vpcId)); },
+          recursos: (e) => { const ids = propias(e); return (e.elb?.gruposDestino ?? []).filter((t) => ids.has(t.vpcId)).map((t) => t.arn); } },
 
         // Los servidores (en el grupo) y el bono.
         { id: 'plantilla', tipo: 'plantilla', etiqueta: 'Launch template', detalle: x.plantilla, en: 'asg', col: 0.8, fila: 5.2,
-          tarea: 'rastreo', checks: ['asg'], hecho: (e) => (e.autoscaling?.plantillas ?? []).length > 0 },
+          tarea: 'rastreo', checks: ['asg'], hecho: (e) => (e.autoscaling?.plantillas ?? []).length > 0, recursos: (e) => plantillasUsadas(e).map((p) => p.id) },
         { id: 'web-a', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona A', en: 'asg', col: 2, fila: 5.2,
-          tarea: 'rastreo', checks: ['privadas', 'sanos'], hecho: (e) => enServicio(e).length >= 1 },
+          tarea: 'rastreo', checks: ['privadas', 'sanos'], hecho: (e) => enServicio(e).length >= 1, recursos: (e) => servidoresEnZona(e, 0) },
         { id: 'web-b', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona B', en: 'asg', col: 3.65, fila: 5.2,
-          tarea: 'rastreo', checks: ['privadas', 'sanos'], hecho: (e) => zonas(enServicio(e)) >= 2 },
+          tarea: 'rastreo', checks: ['privadas', 'sanos'], hecho: (e) => zonas(enServicio(e)) >= 2, recursos: (e) => servidoresEnZona(e, 1) },
         { id: 'escala', tipo: 'asg', etiqueta: 'Crece con las visitas', detalle: `~${x.peticiones} pet./servidor`, en: 'asg', col: 4.95, fila: 5.2,
           tarea: 'escala', bono: true, checks: ['politica', 'maximo'],
-          hecho: (e) => asgs(e).some((g) => (g.politicas ?? []).some((p) => p.tipo === 'TargetTrackingScaling')) },
+          hecho: (e) => asgs(e).some((g) => (g.politicas ?? []).some((p) => p.tipo === 'TargetTrackingScaling')),
+          // La política vive en el grupo: su ficha dice sus políticas y su máximo.
+          recursos: (e) => asgs(e).filter((g) => (g.politicas ?? []).some((p) => p.tipo === 'TargetTrackingScaling')).map((g) => g.arn ?? g.nombre) },
 
         // Los servicios de la región, fuera de la VPC.
         { id: 'tema', tipo: 'sns', etiqueta: 'Tema de avisos', detalle: x.tema, en: 'region', col: 6.65, fila: 1.5,
           tarea: 'alertas', checks: ['tema'],
-          hecho: (e) => (e.sns?.temas ?? []).some((t) => (t.suscripciones ?? []).some((s) => String(s.protocolo).startsWith('email') && s.estado === 'Confirmed')) },
+          hecho: (e) => (e.sns?.temas ?? []).some((t) => (t.suscripciones ?? []).some((s) => String(s.protocolo).startsWith('email') && s.estado === 'Confirmed')),
+          recursos: (e) => (e.sns?.temas ?? []).map((t) => t.arn) },
         { id: 'alarma', tipo: 'cloudwatch', etiqueta: 'Alarma', detalle: 'servidor enfermo', en: 'region', col: 6.65, fila: 3.25,
-          tarea: 'alertas', checks: ['alarma'], hecho: (e) => alarmas(e).length > 0 },
+          tarea: 'alertas', checks: ['alarma'], hecho: (e) => alarmas(e).length > 0, recursos: (e) => alarmas(e).map((a) => a.arn ?? a.nombre) },
         { id: 'tabla', tipo: 'dynamodb', etiqueta: 'Tabla de guías', detalle: x.tabla, en: 'region', col: 6.65, fila: 5.2,
           tarea: 'guias', checks: ['existe', 'ondemand', 'pitr', 'proteccion'], hecho: (e) => Boolean(tabla(e)) },
         { id: 'guia', tipo: 'generico', etiqueta: 'Guía de prueba', detalle: x.guia, en: 'region', col: 7.95, fila: 5.2,
@@ -344,7 +381,7 @@ export const LAB = {
         { id: 'kms', tipo: 'kms', etiqueta: 'Llave de KMS', en: 'region', col: 9.25, fila: 1.5,
           tarea: 'evidencias', checks: ['cifrado'], hecho: (e) => String(bucket(e)?.cifrado?.tipo ?? '').includes('KMS') },
         { id: 'fotos', tipo: 's3', etiqueta: 'Fotos de entrega', detalle: x.bucket, en: 'region', col: 9.25, fila: 3.25,
-          tarea: 'evidencias', checks: ['existe', 'bloqueo', 'versionado'], hecho: (e) => Boolean(bucket(e)) },
+          tarea: 'evidencias', checks: ['existe', 'bloqueo', 'versionado'], hecho: (e) => Boolean(bucket(e)), recursos: (e) => [bucket(e)?.nombre].filter(Boolean) },
         { id: 'glacier', tipo: 'glacier', etiqueta: 'Glacier Instant Retrieval', detalle: 'se borran a 5 años', en: 'region', col: 9.25, fila: 5.2,
           tarea: 'evidencias', checks: ['archivo', 'borrado'], hecho: (e) => (bucket(e)?.ciclo ?? []).length > 0 },
 
@@ -361,11 +398,13 @@ export const LAB = {
       flechas: [
         // El camino de un cliente. Las dos puertas (grupos de seguridad) son las flechas con puerto.
         { de: 'clientes', a: 'igw', texto: 'HTTP 80',
-          tarea: 'puertas', checks: ['alb-abierto'], hecho: (e) => abre(e, 80, (o) => o === '0.0.0.0/0') },
+          tarea: 'puertas', checks: ['alb-abierto'], hecho: (e) => abre(e, 80, (o) => o === '0.0.0.0/0'), recursos: (e) => sentido(sgsAlb(e), 'entrada') },
         { de: 'igw', a: 'alb' },
         { de: 'alb', a: 'tg', texto: 'reparte' },
         { de: 'tg', a: 'asg', texto: '80 solo del ALB',
-          tarea: 'puertas', checks: ['web-solo-alb', 'sin-ssh'], hecho: (e) => abre(e, 80, deOtroGrupo) },
+          tarea: 'puertas', checks: ['web-solo-alb', 'sin-ssh'], hecho: (e) => abre(e, 80, deOtroGrupo),
+          // El camino balanceador → servidores: la salida del grupo del ALB y la entrada del de los servidores.
+          recursos: (e) => [...sentido(sgsAlb(e), 'salida'), ...sentido(sgsWeb(e), 'entrada')] },
         { de: 'asg', a: 'tabla' },
         // Apoyo (punteadas): el permiso, la vigilancia, el aviso, la llave y el archivo.
         { de: 'rol', a: 'asg', tipo: 'apoyo', texto: 'lo usan todos',
@@ -373,7 +412,8 @@ export const LAB = {
           hecho: (e) => { const ids = new Set(enServicio(e).map((m) => m.id)); return (e.instancias ?? []).some((i) => ids.has(i.id) && i.rolIam); } },
         { de: 'tg', a: 'alarma', tipo: 'apoyo' },
         { de: 'alarma', a: 'tema', tipo: 'apoyo', texto: 'avisa',
-          tarea: 'alertas', checks: ['aviso'], hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))) },
+          tarea: 'alertas', checks: ['aviso'], hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))),
+          recursos: (e) => alarmas(e).map((a) => a.arn ?? a.nombre) },
         { de: 'tema', a: 'correo', tipo: 'apoyo', texto: 'correo' },
         { de: 'kms', a: 'fotos', tipo: 'apoyo', texto: 'cifra' },
         { de: 'fotos', a: 'glacier', tipo: 'apoyo', texto: `a los ${x.diasArchivo} días` },

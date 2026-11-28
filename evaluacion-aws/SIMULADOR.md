@@ -849,6 +849,57 @@ vacía). Captura también a 760 px de ancho (`--window-size=760,1000`).
   «Hora pico» y las zonas dicen «Zona A / Zona B» (los detectores cuentan zonas
   distintas, no nombres de zona).
 
+### 6.6.1 Dónde se corta el tráfico y lo configurado (27 de noviembre de 2026)
+
+Un alumno de la Práctica 1 dejó el grupo de seguridad del balanceador **sin
+reglas de salida**: los servidores nacían, el health check se vencía y Auto
+Scaling los reemplazaba sin fin. La retro lo mandaba a revisar el grupo web y
+el User data, y el asistente (que no sabía la causa) lo llevó a la política de
+escalado, al User data y a la IP pública. El docente pidió que el asistente
+diga **dónde** está el problema y que el diagrama muestre lo configurado y
+resalte la falla.
+
+| Archivo | Qué hace |
+|---|---|
+| `public/consola/fallas.js` | `buscarFallas(estado)` recorre los caminos reales del tráfico con red.js (internet → ALB, ALB → destinos y su health check, lanzamientos de Auto Scaling, User data, la página de una instancia suelta) y devuelve `[{ id, tipo, titulo, detalle, donde, recursos, afectados }]`. `causaDestinos(estado, tgArn)` da la que deja sin sanos a un grupo de destino. No depende del reloj: encuentra la falla aunque los servidores estén en Pending. |
+| `public/consola/describir.js` | `describirRecurso(estado, id)` → `{ tipo, nombre, id, lineas }` (VPC, subred, IGW, NAT, grupo de seguridad, NACL, instancia, plantilla, ALB, grupo de destino, Auto Scaling, RDS, bucket, tema de SNS, alarma); `resumenRecurso` (≈ 19 caracteres, para el diagrama). |
+| `public/arquitectura-info.js` | El HTML compartido por el modal y el panel: el aviso de fallas, las fallas de una pieza y «Lo que configuraste». |
+
+- `caminoBalanceadorInstancia` (red.js) ahora devuelve también `causa: { tipo,
+  recursos }` (`sg-salida`, `nacl`, `sg-entrada`, `otra-vpc`).
+- **`recursos(cuenta)`** en una pieza o flecha de `LAB.arquitectura` (opcional,
+  pura y tolerante como `hecho`) da los ids de AWS que representa. Una flecha
+  de reglas de grupos de seguridad da el sentido: `sg-…:salida` del grupo de
+  donde sale y `sg-…:entrada` del que recibe (en practica-1, `tg>asg` da la
+  salida del grupo del ALB y la entrada del web). Una pieza toca una falla si
+  comparte un id con sus `recursos` (`fallasPorPieza`). Solo conviene dar ids
+  que `describirRecurso` conoce.
+- `svgArquitectura(…, { fallas, detalles })`: las piezas con falla van con
+  marco o línea roja punteada y una X (`marcaFallaSvg` para la leyenda);
+  `detalles` cambia el detalle de cada nodo por lo que tiene la cuenta.
+- **Modal del alumno:** la revisión (`api/practica/revisar`, y el intento con
+  retro completa) trae `fallas`; arriba sale «Aquí se corta el tráfico» con la
+  primera oración y un botón que elige la pieza; la ficha de la pieza da el
+  detalle completo, dónde se ve en la consola y «Lo que configuraste». El botón
+  «Ver lo que configuraste» cambia los detalles del diagrama. En un simulacro
+  las fallas llegan sin `donde`; en el examen final (sin autorrevisión) no hay
+  revisión y por lo tanto no hay fallas.
+- **Panel docente:** pestaña «Arquitectura» en el detalle del alumno: las
+  fallas, el diagrama con las marcas de la rúbrica y lo configurado, y la ficha
+  de cada pieza. Abre con la primera falla elegida.
+- **Asistente** (`src/asistente.js`): el diagnóstico privado trae
+  `<fallas_detectadas>`. Fuera del simulacro le pide ser explícito: el recurso
+  por su nombre, qué tiene mal y dónde se ve (en el final, solo el recurso y el
+  sentido del tráfico); en el simulacro, ubicar la pieza sin decir qué cambiar
+  ni dónde. Además no inventa causas que el diagnóstico no respalda y sabe que
+  aquí el User data instala aunque la instancia no tenga IP pública ni NAT.
+- **Retro:** practica-1, lab-s6 y simulacro-final-2 usan `causaDestinos` cuando
+  los destinos no quedan sanos.
+- **Verificación:** `src/pruebas/fallas.js` reproduce el caso real; el
+  verificador exige que la solución de cada laboratorio no tenga fallas (un
+  falso positivo le diría al alumno que algo está mal) y que `recursos` no mute
+  ni lance y dé algo en cada pieza hecha de la solución.
+
 ### 6.7 Los simulacros del examen final (24 de noviembre de 2026)
 
 **Lo que pidió el docente:** trabajar dos simulacros del examen final, el 1

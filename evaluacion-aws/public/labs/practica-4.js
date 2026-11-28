@@ -340,6 +340,15 @@ export const LAB = {
     const conCorreo = (b) => (b.alertas ?? []).some((a) => (a.correos ?? []).length > 0);
     const ADVISOR = ['rds-snapshots-publicos', 'sg-puertos', 'mfa-raiz'];
 
+    // `recursos(e)`: qué ids de la cuenta representa cada pieza (para mostrar lo
+    // configurado y resaltar dónde se corta el tráfico; ver public/arquitectura.js).
+    // Casi todo aquí es de cuentas y costos, que consola/describir.js no describe
+    // (Organizations, la SCP, el MFA, Trusted Advisor, DynamoDB, Budgets…), ni el
+    // snapshot de RDS ni la IP elástica: solo llevan recursos la API y sus grupos.
+    const sshAlMundo = (e) => (e.gruposSeguridad ?? []).filter((g) => (g.entrada ?? []).some((r) => alMundo(r) && cubre(r, 22)));
+    /** Los grupos de la API más cualquiera que todavía deje intentar SSH desde internet. */
+    const sgsSsh = (e) => [...new Set([...(api(e)?.gruposSeguridad ?? []), ...sshAlMundo(e).map((g) => g.id)])];
+
     return {
       titulo: 'Café del Bajío, ya en orden',
       objetivo: 'Una cuenta sin riesgos ni gastos de más, separada en Producción y Pruebas bajo una organización, y con etiquetas, presupuesto y alertas para saber en qué se va el dinero antes de pasarse.',
@@ -369,7 +378,8 @@ export const LAB = {
           hecho: (e) => snapshots(e).some((s) => s.id === x.snapshot && !s.publico) && !snapshots(e).some((s) => s.publico) },
         { id: 'ssh', tipo: 'sg', etiqueta: 'SSH cerrado', detalle: x.sg, en: 'zona-seguridad', col: 6.95, fila: 0.85,
           tarea: 'seguridad', checks: ['ssh'],
-          hecho: (e) => !(e.gruposSeguridad ?? []).some((g) => (g.entrada ?? []).some((r) => alMundo(r) && cubre(r, 22))) },
+          hecho: (e) => !(e.gruposSeguridad ?? []).some((g) => (g.entrada ?? []).some((r) => alMundo(r) && cubre(r, 22))),
+          recursos: (e) => sgsSsh(e) },
         { id: 'mfa', tipo: 'mfa', etiqueta: 'Raíz con MFA', detalle: 'root user', en: 'zona-seguridad', col: 8.5, fila: 0.85,
           tarea: 'seguridad', checks: ['mfa'], hecho: (e) => Boolean(e.iam?.raizMfa) },
         { id: 'zona-ahorro', tipo: 'grupo', etiqueta: 'Ahorro: lo que sobra', en: 'arreglar', col: 5.1, fila: 2.1, ancho: 3.1, alto: 1.5 },
@@ -377,7 +387,8 @@ export const LAB = {
           tarea: 'ahorro', checks: ['eip'], hecho: (e) => !(e.eips ?? []).some((p) => !p.instanciaId && !p.natId) },
         { id: 'tamano', tipo: 'ec2', etiqueta: 'Tamaño justo', detalle: x.instancia, en: 'zona-ahorro', col: 6.95, fila: 2.5,
           tarea: 'ahorro', checks: ['tipo', 'encendida'],
-          hecho: (e) => { const i = api(e); return Boolean(i && !['terminated', 'shutting-down'].includes(i.estado) && i.tipo !== x.tipoViejo); } },
+          hecho: (e) => { const i = api(e); return Boolean(i && !['terminated', 'shutting-down'].includes(i.estado) && i.tipo !== x.tipoViejo); },
+          recursos: (e) => { const i = api(e); return i ? [i.id] : []; } },
         { id: 'advisor', tipo: 'trusted-advisor', etiqueta: 'Advisor en verde', detalle: 'Refresh all checks', en: 'arreglar', col: 8.5, fila: 2.5,
           tarea: 'seguridad', checks: ['advisor'],
           hecho: (e) => { const r = e.costos?.advisor?.resultados ?? {}; return ADVISOR.every((id) => r[id]?.estado === 'ok'); } },

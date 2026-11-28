@@ -342,6 +342,40 @@ export const LAB = {
     const alarmas = (e) => (e.cloudwatch?.alarmas ?? []).filter((a) => !a.creadaPor && !String(a.nombre).startsWith('TargetTracking-'));
     const rolesEc2 = (e) => (e.iam?.roles ?? []).filter((r) => r.servicio === 'ec2.amazonaws.com');
 
+    // `recursos(e)`: qué ids de la cuenta representa cada pieza (para mostrar lo
+    // configurado y resaltar dónde se corta el tráfico; ver public/arquitectura.js).
+    // No llevan: lo que consola/describir.js no describe (IAM, Budgets, EFS, el
+    // ciclo de vida a Deep Archive, el snapshot de RDS) ni lo decorativo.
+    const sgsAlb = (e) => albs(e).flatMap((b) => b.gruposSeguridad ?? []);
+    const miembros = (e) => asgs(e).flatMap((g) => (g.instancias ?? []).map((m) => (e.instancias ?? []).find((i) => i.id === m.id)).filter((i) => i && i.estado !== 'terminated'));
+    const plantillasUsadas = (e) => {
+      const ids = new Set(asgs(e).map((g) => g.plantilla?.id));
+      const todas = e.autoscaling?.plantillas ?? [];
+      return ids.size ? todas.filter((p) => ids.has(p.id)) : todas;
+    };
+    /** Los grupos de los servidores (o de su plantilla); sin ninguno todavía, el que dejó el proveedor anterior. */
+    const sgsWeb = (e) => {
+      const usados = new Set([
+        ...miembros(e).flatMap((i) => i.gruposSeguridad ?? []),
+        ...plantillasUsadas(e).flatMap((p) => p.versiones?.find((v) => v.numero === p.versionDefault)?.datos?.gruposSeguridad ?? [])
+      ]);
+      return usados.size ? [...usados] : gruposVpc(e).filter((g) => g.nombre === x.sgWeb).map((g) => g.id);
+    };
+    const sgsBase = (e) => bases(e).flatMap((b) => b.gruposSeguridad ?? []);
+    /** Los grupos de los mount targets del EFS que están en la VPC. */
+    const sgsEfs = (e) => {
+      const ids = vpcs(e);
+      const montajes = (e.efs?.sistemas ?? []).filter((f) => f.estado !== 'deleting').flatMap((f) => (f.montajes ?? []).filter((m) => ids.has(m.vpcId ?? f.vpcId)));
+      return [...new Set(montajes.flatMap((m) => m.gruposSeguridad ?? []))];
+    };
+    const sentido = (ids, s) => ids.map((id) => `${id}:${s}`);
+    // La zona A es la primera (en orden alfabético) en la que hay servidores; la B, la segunda.
+    const servidoresEnZona = (e, k) => {
+      const lista = miembros(e);
+      const azs = [...new Set(lista.map((i) => i.az))].sort();
+      return lista.filter((i) => i.az === azs[k]).map((i) => i.id);
+    };
+
     return {
       titulo: 'La Universidad del Altiplano en AWS',
       objetivo:
@@ -372,23 +406,24 @@ export const LAB = {
         // El portal: balanceador en las públicas y servidores en las privadas.
         // El grupo de Auto Scaling cruza las dos zonas: es un «grupo» punteado.
         { id: 'alb', tipo: 'alb', etiqueta: 'Balanceador', detalle: x.alb, en: 'vpc', col: 5.45, fila: 3.25,
-          tarea: 'portal', checks: ['alb', 'pagina'], hecho: (e) => albs(e).length > 0 },
+          tarea: 'portal', checks: ['alb', 'pagina'], hecho: (e) => albs(e).length > 0, recursos: (e) => albs(e).flatMap((b) => [b.arn, ...(b.gruposSeguridad ?? [])]) },
         { id: 'tg', tipo: 'grupo-destino', etiqueta: 'Grupo de destino', detalle: x.tg, en: 'publica-b', col: 7.3, fila: 3.25,
-          tarea: 'portal', checks: ['sanos'], hecho: (e) => { const ids = vpcs(e); return (e.elb?.gruposDestino ?? []).some((t) => ids.has(t.vpcId)); } },
+          tarea: 'portal', checks: ['sanos'], hecho: (e) => { const ids = vpcs(e); return (e.elb?.gruposDestino ?? []).some((t) => ids.has(t.vpcId)); },
+          recursos: (e) => { const ids = vpcs(e); return (e.elb?.gruposDestino ?? []).filter((t) => ids.has(t.vpcId)).map((t) => t.arn); } },
         { id: 'asg', tipo: 'grupo', etiqueta: 'Grupo de Auto Scaling', detalle: `${x.asg} · mín 2`, en: 'vpc', col: 3.45, fila: 5.05, ancho: 5, alto: 1.4,
-          tarea: 'portal', checks: ['asg', 'chequeo-elb'], hecho: (e) => asgs(e).length > 0 },
+          tarea: 'portal', checks: ['asg', 'chequeo-elb'], hecho: (e) => asgs(e).length > 0, recursos: (e) => asgs(e).map((g) => g.arn ?? g.nombre) },
         { id: 'web-a', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona A · privado', en: 'asg', col: 3.6, fila: 5.4,
-          tarea: 'portal', checks: ['privadas'], hecho: (e) => servidores(e).some((i) => !esSubredPublica(e, i.subredId)) },
+          tarea: 'portal', checks: ['privadas'], hecho: (e) => servidores(e).some((i) => !esSubredPublica(e, i.subredId)), recursos: (e) => servidoresEnZona(e, 0) },
         { id: 'plantilla', tipo: 'plantilla', etiqueta: 'Plantilla', detalle: x.plantilla, en: 'asg', col: 5.45, fila: 5.4,
-          tarea: 'portal', checks: ['asg'], hecho: (e) => (e.autoscaling?.plantillas ?? []).length > 0 },
+          tarea: 'portal', checks: ['asg'], hecho: (e) => (e.autoscaling?.plantillas ?? []).length > 0, recursos: (e) => plantillasUsadas(e).map((p) => p.id) },
         { id: 'web-b', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona B · privado', en: 'asg', col: 7.3, fila: 5.4,
-          tarea: 'portal', checks: ['sanos'], hecho: (e) => new Set(servidores(e).map((i) => i.az)).size >= 2 },
+          tarea: 'portal', checks: ['sanos'], hecho: (e) => new Set(servidores(e).map((i) => i.az)).size >= 2, recursos: (e) => servidoresEnZona(e, 1) },
 
         // El kardex: la base principal y su copia en espera en la otra zona.
         { id: 'base', tipo: 'rds', etiqueta: 'Base del kardex', detalle: x.db, en: 'privada-a', col: 3.6, fila: 6.85,
-          tarea: 'base', checks: ['existe', 'privada', 'cifrada', 'retencion'], hecho: (e) => bases(e).length > 0 },
+          tarea: 'base', checks: ['existe', 'privada', 'cifrada', 'retencion'], hecho: (e) => bases(e).length > 0, recursos: (e) => bases(e).map((b) => b.id) },
         { id: 'espera', tipo: 'rds-espera', etiqueta: 'Base en espera', detalle: 'Multi-AZ', en: 'privada-b', col: 7.3, fila: 6.85,
-          tarea: 'base', checks: ['multiaz'], hecho: (e) => bases(e).some((b) => b.multiAz) },
+          tarea: 'base', checks: ['multiaz'], hecho: (e) => bases(e).some((b) => b.multiAz), recursos: (e) => bases(e).filter((b) => b.multiAz).map((b) => b.id) },
 
         // En la región, fuera de la VPC: lo que guarda datos.
         { id: 'actas', tipo: 's3', etiqueta: 'Actas', detalle: x.bucket, en: 'region', col: 1.6, fila: 1.5,
@@ -397,7 +432,8 @@ export const LAB = {
             const b = actas(e);
             const p = b?.bloqueoPublico ?? {};
             return Boolean(b) && ((p.aclsNuevas && p.aclsCualquiera && p.politicasNuevas && p.politicasCualquiera) || b.versionado === 'Enabled');
-          } },
+          },
+          recursos: (e) => { const b = actas(e); return b ? [b.nombre] : []; } },
         { id: 'archivo', tipo: 'glacier', etiqueta: 'Glacier Deep Archive', detalle: `día ${x.diasArchivo}`, en: 'region', col: 1.6, fila: 3.25,
           tarea: 'actas', checks: ['ciclo'],
           hecho: (e) => (actas(e)?.ciclo ?? []).some((r) => r.estado === 'Enabled' && (r.transiciones ?? []).some((t) => t.clase === 'DEEP_ARCHIVE')) },
@@ -410,7 +446,7 @@ export const LAB = {
         // En la región, a la derecha: la vigilancia. El tema ya existe.
         { id: 'tema', tipo: 'sns', etiqueta: 'Tema de avisos', detalle: x.tema, en: 'region', col: 9.3, fila: 3.25 },
         { id: 'alarma', tipo: 'cloudwatch', etiqueta: 'Alarma de CPU', detalle: `más de ${x.umbral} %`, en: 'region', col: 9.3, fila: 5.4,
-          tarea: 'alertas', checks: ['alarma'], hecho: (e) => alarmas(e).length > 0 },
+          tarea: 'alertas', checks: ['alarma'], hecho: (e) => alarmas(e).length > 0, recursos: (e) => alarmas(e).map((a) => a.arn ?? a.nombre) },
 
         // Fuera de AWS.
         { id: 'inscripciones', tipo: 'usuarios', etiqueta: 'Inscripciones', detalle: `CPU ${x.objetivoCpu} % · máx ${x.maximo}-10`, col: 4, fila: 0,
@@ -426,15 +462,18 @@ export const LAB = {
           hecho: (e) => {
             const grupos = gruposVpc(e);
             return albs(e).some((b) => abre(grupos.filter((g) => (b.gruposSeguridad ?? []).includes(g.id)), 80, deTodos));
-          } },
+          },
+          recursos: (e) => sentido(sgsAlb(e), 'entrada') },
         { de: 'igw', a: 'alb' },
         { de: 'alb', a: 'tg', texto: 'reparte' },
         { de: 'tg', a: 'asg', texto: '80 solo del ALB',
-          tarea: 'puertas', checks: ['web-solo-alb', 'sin-ssh'], hecho: (e) => abre(gruposVpc(e), 80, deGrupo) },
+          tarea: 'puertas', checks: ['web-solo-alb', 'sin-ssh'], hecho: (e) => abre(gruposVpc(e), 80, deGrupo),
+          // El camino balanceador → servidores: la salida del grupo del ALB y la entrada del de los servidores.
+          recursos: (e) => [...sentido(sgsAlb(e), 'salida'), ...sentido(sgsWeb(e), 'entrada')] },
         { de: 'web-a', a: 'base', texto: '3306 solo web',
-          tarea: 'base', checks: ['solo-web'], hecho: (e) => abre(gruposVpc(e), x.puerto, deGrupo) },
+          tarea: 'base', checks: ['solo-web'], hecho: (e) => abre(gruposVpc(e), x.puerto, deGrupo), recursos: (e) => [...sentido(sgsWeb(e), 'salida'), ...sentido(sgsBase(e), 'entrada')] },
         { de: 'asg', a: 'efs', texto: 'NFS 2049',
-          tarea: 'archivos', checks: ['montan'], hecho: (e) => abre(gruposVpc(e), 2049, deGrupo) },
+          tarea: 'archivos', checks: ['montan'], hecho: (e) => abre(gruposVpc(e), 2049, deGrupo), recursos: (e) => [...sentido(sgsWeb(e), 'salida'), ...sentido(sgsEfs(e), 'entrada')] },
         // Apoyo (punteadas): copias, permisos, vigilancia y avisos.
         { de: 'base', a: 'espera', tipo: 'apoyo', texto: 'copia' },
         { de: 'base', a: 'snapshot', tipo: 'apoyo', texto: 'foto manual' },
@@ -444,7 +483,8 @@ export const LAB = {
         { de: 'asg', a: 'alarma', tipo: 'apoyo', texto: 'CPU' },
         { de: 'alarma', a: 'tema', tipo: 'apoyo', texto: 'avisa',
           tarea: 'alertas', checks: ['aviso'],
-          hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))) },
+          hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))),
+          recursos: (e) => alarmas(e).map((a) => a.arn ?? a.nombre) },
         { de: 'tema', a: 'correo', tipo: 'apoyo', texto: 'correo' }
       ]
     };

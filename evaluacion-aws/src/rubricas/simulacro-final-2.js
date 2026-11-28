@@ -47,6 +47,7 @@ import {
   tipoDeRegla
 } from '../../public/consola/modelo.js';
 import { analizarUserData, esSubredPublica, probarPagina } from '../../public/consola/red.js';
+import { causaDestinos } from '../../public/consola/fallas.js';
 import { LAB, datosLab } from '../../public/labs/simulacro-final-2.js';
 import { armar, check, cidrPrivado, contiene, elegirBucket, elegirVpc, lista, mejorPor, normal, preparar } from './comun.js';
 import {
@@ -404,7 +405,11 @@ function checksServidores(estado, x, ctx) {
       const codigos = propios.map((d) => d.motivo?.codigo);
       // Con ELB health checks, el grupo saca a los enfermos y lanza otros: lo que se ve entonces es «initial» una y otra vez.
       const sacados = (asg.actividad ?? []).filter((a) => a.tipo === 'terminar' && /ELB system health check failure/.test(a.causa ?? '')).length;
-      const consejo = codigos.includes('Target.Timeout')
+      // Si el simulador encontró dónde se corta el camino, eso es lo que se dice (consola/fallas.js).
+      const falla = causaDestinos(estado, tg.arn);
+      const consejo = falla
+        ? ` ${falla.detalle}`
+        : codigos.includes('Target.Timeout')
         ? ' El balanceador pregunta por el puerto 80 y nadie le contesta a tiempo: el grupo de seguridad que usan tus servidores no deja pasar al balanceador.'
         : codigos.includes('Target.FailedHealthChecks') || codigos.includes('Target.ResponseCodeMismatch')
           ? ' Los servidores contestan, pero no con la página: el script quizá no es el de la tarea (solo corre en el primer arranque).'

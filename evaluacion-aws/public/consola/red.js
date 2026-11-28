@@ -416,30 +416,40 @@ const nodoPara = (estado, lb, inst) => lb.subredes.find((s) => subredDe(estado, 
  * ¿Llega un paquete del balanceador a la instancia y regresa? Es tráfico dentro
  * de la VPC (basta la ruta local): revisa la salida del grupo del balanceador,
  * las NACL de las dos subredes y la entrada del grupo de la instancia, cuyo
- * origen puede ser el grupo del balanceador (sg-…) o un CIDR. → { ok, detalle }
+ * origen puede ser el grupo del balanceador (sg-…) o un CIDR.
+ * → { ok, detalle, causa? }. Si no llega, `causa` dice qué pieza lo corta:
+ *   { tipo: 'otra-vpc' | 'sg-salida' | 'nacl' | 'sg-entrada', recursos: [ids] }
+ *   (consola/fallas.js la usa para señalar el recurso exacto).
  */
 export function caminoBalanceadorInstancia(estado, lb, inst, puerto) {
-  if (lb.vpcId !== inst.vpcId) return { ok: false, detalle: `La instancia ${inst.id} está en otra VPC que el balanceador.` };
+  if (lb.vpcId !== inst.vpcId) return { ok: false, detalle: `La instancia ${inst.id} está en otra VPC que el balanceador.`, causa: { tipo: 'otra-vpc', recursos: [inst.id, lb.arn] } };
   const subNodo = nodoPara(estado, lb, inst);
   const ip = ipNodo(estado, subNodo);
   if (lb.gruposSeguridad?.length) {
     const sale = gruposDejanSalir(estado, lb.gruposSeguridad, 'tcp', puerto, { ip: inst.ipPrivada, grupos: inst.gruposSeguridad });
-    if (!sale.permite) return { ok: false, detalle: `Las reglas de salida del grupo del balanceador no dejan salir el puerto ${puerto} hacia ${inst.ipPrivada}.` };
+    if (!sale.permite) {
+      const nombres = lb.gruposSeguridad.map((id) => estado.gruposSeguridad.find((g) => g.id === id)?.nombre ?? id).join(', ');
+      return { ok: false, detalle: `Las reglas de salida del grupo del balanceador (${nombres}) no dejan salir el puerto ${puerto} hacia ${inst.ipPrivada}.`, causa: { tipo: 'sg-salida', recursos: [...lb.gruposSeguridad] } };
+    }
   }
   // Las NACL solo revisan lo que cruza de una subred a otra.
   if (subNodo !== inst.subredId) {
     const naclNodo = naclDeSubred(estado, subNodo);
     if (!naclPermite(naclNodo, 'salida', 'tcp', puerto, inst.ipPrivada).permite || !naclPermite(naclNodo, 'entrada', 'tcp', 50000, inst.ipPrivada).permite) {
-      return { ok: false, detalle: `La NACL ${naclNodo?.id} de la subred del balanceador no deja pasar el puerto ${puerto} hacia ${inst.ipPrivada} o su respuesta.` };
+      return { ok: false, detalle: `La NACL ${naclNodo?.id} de la subred del balanceador no deja pasar el puerto ${puerto} hacia ${inst.ipPrivada} o su respuesta.`, causa: { tipo: 'nacl', recursos: naclNodo ? [naclNodo.id] : [] } };
     }
     const naclInst = naclDeSubred(estado, inst.subredId);
     if (!naclPermite(naclInst, 'entrada', 'tcp', puerto, ip).permite || !naclPermite(naclInst, 'salida', 'tcp', 50000, ip).permite) {
-      return { ok: false, detalle: `La NACL ${naclInst?.id} de la subred de ${inst.id} no deja entrar el puerto ${puerto} desde ${ip} o no deja salir la respuesta.` };
+      return { ok: false, detalle: `La NACL ${naclInst?.id} de la subred de ${inst.id} no deja entrar el puerto ${puerto} desde ${ip} o no deja salir la respuesta.`, causa: { tipo: 'nacl', recursos: naclInst ? [naclInst.id] : [] } };
     }
   }
   const sg = gruposPermitenDesde(estado, inst.gruposSeguridad, 'tcp', puerto, { ip, grupos: lb.gruposSeguridad ?? [] });
   if (!sg.permite) {
-    return { ok: false, detalle: `Ningún grupo de seguridad de ${inst.id} deja entrar el puerto ${puerto} desde el grupo del balanceador (${(lb.gruposSeguridad ?? []).join(', ') || 'sin grupo'}) ni desde ${ip}.` };
+    return {
+      ok: false,
+      detalle: `Ningún grupo de seguridad de ${inst.id} deja entrar el puerto ${puerto} desde el grupo del balanceador (${(lb.gruposSeguridad ?? []).join(', ') || 'sin grupo'}) ni desde ${ip}.`,
+      causa: { tipo: 'sg-entrada', recursos: [...(inst.gruposSeguridad ?? [])] }
+    };
   }
   return { ok: true, detalle: `${sg.grupo.nombre} (${sg.grupo.id}) deja entrar el puerto ${puerto} desde ${sg.regla.origen}.` };
 }

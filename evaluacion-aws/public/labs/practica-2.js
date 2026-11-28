@@ -311,6 +311,21 @@ export const LAB = {
     // CloudTrail.
     const trails = (e) => e.cloudtrail?.trails ?? [];
 
+    // `recursos(e)`: qué ids de la cuenta representa cada pieza (para mostrar lo
+    // configurado y resaltar dónde se corta el tráfico; ver public/arquitectura.js).
+    // Solo la red, la base, los buckets y los grupos de seguridad: IAM, KMS, EBS,
+    // Secrets Manager, CloudTrail y Lambda no se saben describir.
+    const sentido = (ids, s) => ids.map((id) => `${id}:${s}`);
+    const sgsApp = (e) => app(e)?.gruposSeguridad ?? [];
+    const sgsBase = (e) => [...new Set(bases(e).flatMap((b) => b.gruposSeguridad ?? []))];
+    // Un clúster se muestra por sus instancias (las que sabe describir la consola).
+    const idsBase = (lista) => lista.flatMap((b) => (Array.isArray(b.miembros) && b.miembros.length ? b.miembros : [b.id]));
+    const gruposSubredesPrivados = (e) => {
+      const ids = vpcs(e);
+      return (e.rds?.gruposSubredes ?? []).filter((g) => ids.has(g.vpcId) && (g.subredes ?? []).length > 0 && (g.subredes ?? []).every((id) => !esSubredPublica(e, id)));
+    };
+    const bucketsDeTrails = (e) => [...new Set(trails(e).map((t) => t.bucket).filter((n) => n && n !== x.bucket && (e.buckets ?? []).some((b) => b.nombre === n)))];
+
     return {
       titulo: 'La Clínica San Rafael en AWS',
       objetivo: 'Una cuenta lista para la auditoría: cada quien entra con lo justo y con MFA, todo lo que guarda datos de pacientes va cifrado con la llave de la clínica, nada privado queda abierto a internet y queda registro de quién hizo qué.',
@@ -327,7 +342,8 @@ export const LAB = {
           hecho: (e) => {
             const ids = vpcs(e);
             return (e.rds?.gruposSubredes ?? []).some((g) => ids.has(g.vpcId) && (g.subredes ?? []).length > 0 && (g.subredes ?? []).every((id) => !esSubredPublica(e, id)));
-          } },
+          },
+          recursos: (e) => [...new Set(gruposSubredesPrivados(e).flatMap((g) => g.subredes ?? []))] },
         { id: 'registro', tipo: 'grupo', etiqueta: 'Registro de auditoría', en: 'cuenta', col: 3.15, fila: 5.6, ancho: 4.05, alto: 1.5 },
 
         // Afuera: los pacientes usan el portal.
@@ -363,19 +379,23 @@ export const LAB = {
           tarea: 'servidor', checks: ['disco'],
           hecho: (e) => { const i = app(e); return Boolean(i) && (e.volumenes ?? []).some((v) => !v.raiz && v.instanciaId === i.id && v.estado === 'in-use'); } },
         { id: 'base', tipo: 'rds', etiqueta: 'Base de citas', detalle: x.db, en: 'privadas', col: 4.75, fila: 3.95,
-          tarea: 'base', checks: ['existe', 'privada', 'proteccion'], hecho: (e) => bases(e).length > 0 },
+          tarea: 'base', checks: ['existe', 'privada', 'proteccion'], hecho: (e) => bases(e).length > 0, recursos: (e) => idsBase(bases(e)) },
 
         // La auditoría.
         { id: 'trail', tipo: 'cloudtrail', etiqueta: 'Trail de auditoría', detalle: x.trail, en: 'registro', col: 4.75, fila: 5.95,
           tarea: 'auditoria', checks: ['trail', 'validacion'], hecho: (e) => trails(e).length > 0 },
         { id: 'logs', tipo: 's3', etiqueta: 'Bucket de registros', detalle: 'aparte y privado', en: 'registro', col: 5.95, fila: 5.95,
           tarea: 'auditoria', checks: ['bucket'],
-          hecho: (e) => trails(e).some((t) => t.bucket && t.bucket !== x.bucket && (e.buckets ?? []).some((b) => b.nombre === t.bucket)) },
+          hecho: (e) => trails(e).some((t) => t.bucket && t.bucket !== x.bucket && (e.buckets ?? []).some((b) => b.nombre === t.bucket)),
+          recursos: bucketsDeTrails },
 
         // Los datos y su llave.
         { id: 'expedientes', tipo: 's3', etiqueta: 'Expedientes privados', detalle: x.bucket, en: 'cuenta', col: 7.45, fila: 2.05,
           tarea: 'expedientes', checks: ['bloqueo', 'versionado'],
-          hecho: (e) => { const b = expedientes(e); return bloqueado(b) || b?.versionado === 'Enabled'; } },
+          hecho: (e) => { const b = expedientes(e); return bloqueado(b) || b?.versionado === 'Enabled'; },
+          recursos: (e) => [expedientes(e)?.nombre].filter(Boolean) },
+        // Glacier no lleva recursos: su regla de ciclo de vida vive en el bucket,
+        // pero la ficha del bucket no la describe (y su detalle diría «versionado»).
         { id: 'glacier', tipo: 'glacier', etiqueta: 'Archivo Glacier', detalle: `a los ${x.diasGlacier} días`, en: 'cuenta', col: 8.75, fila: 2.05,
           tarea: 'expedientes', checks: ['ciclo'],
           hecho: (e) => (expedientes(e)?.ciclo ?? []).some((r) => r.estado === 'Enabled' && (r.transiciones ?? []).some((t) => GLACIER.includes(t.clase))) },
@@ -392,7 +412,9 @@ export const LAB = {
       flechas: [
         // Los pacientes entran al portal por la web; SSH ya no está abierto al mundo.
         { de: 'pacientes', a: 'app', texto: '80/443, sin SSH',
-          tarea: 'servidor', checks: ['ssh'], hecho: (e) => { const i = app(e); return Boolean(i) && !sshAlMundo(e, i); } },
+          tarea: 'servidor', checks: ['ssh'], hecho: (e) => { const i = app(e); return Boolean(i) && !sshAlMundo(e, i); },
+          // Lo que deja entrar desde internet: la entrada de los grupos del portal.
+          recursos: (e) => sentido(sgsApp(e), 'entrada') },
         { de: 'rol', a: 'app', texto: 'le da permisos',
           tarea: 'servidor', checks: ['rol'], hecho: (e) => Boolean(app(e)?.rolIam) },
         { de: 'app', a: 'disco', tipo: 'apoyo', texto: 'conectado' },
@@ -405,12 +427,16 @@ export const LAB = {
             const delPortal = new Set(app(e)?.gruposSeguridad ?? []);
             const puertos = [3306, 5432, ...bases(e).map((b) => b.puerto).filter(Boolean)];
             return (e.gruposSeguridad ?? []).some((g) => (g.entrada ?? []).some((r) => r.origen !== g.id && delPortal.has(r.origen) && puertos.some((p) => cubre(r, p))));
-          } },
+          },
+          // El camino portal → base: la salida de los grupos del portal y la entrada de los de la base.
+          recursos: (e) => [...sentido(sgsApp(e), 'salida'), ...sentido(sgsBase(e), 'entrada')] },
         // La llave de la clínica cifra todo lo que guarda datos de pacientes.
         { de: 'llave', a: 'expedientes', tipo: 'apoyo', texto: 'cifra (SSE-KMS)',
-          tarea: 'expedientes', checks: ['cifrado'], hecho: (e) => ['SSE-KMS', 'DSSE-KMS'].includes(expedientes(e)?.cifrado?.tipo) },
+          tarea: 'expedientes', checks: ['cifrado'], hecho: (e) => ['SSE-KMS', 'DSSE-KMS'].includes(expedientes(e)?.cifrado?.tipo),
+          // El cifrado se configura en el bucket (la llave, de KMS, no se sabe describir).
+          recursos: (e) => [expedientes(e)?.nombre].filter(Boolean) },
         { de: 'llave', a: 'base', tipo: 'apoyo', texto: 'cifra',
-          tarea: 'base', checks: ['cifrada'], hecho: (e) => bases(e).some((b) => b.cifrada) },
+          tarea: 'base', checks: ['cifrada'], hecho: (e) => bases(e).some((b) => b.cifrada), recursos: (e) => idsBase(bases(e).filter((b) => b.cifrada)) },
         { de: 'llave', a: 'secreto', tipo: 'apoyo', texto: 'cifra',
           tarea: 'secreto', checks: ['llave'], hecho: (e) => { const ids = new Set(propias(e).map((k) => k.id)); return secretos(e).some((s) => ids.has(s.llaveKms)); } },
         { de: 'permisos', a: 'llave', tipo: 'apoyo' },

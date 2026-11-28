@@ -267,6 +267,38 @@ export const LAB = {
     const bucket = (e) => (e.buckets ?? []).find((b) => b.nombre === x.bucket) ?? null;
     const protegido = (b) => Boolean(b?.bloqueoPublico && ['aclsNuevas', 'aclsCualquiera', 'politicasNuevas', 'politicasCualquiera'].every((k) => b.bloqueoPublico[k] === true));
 
+    // `recursos(e)`: qué ids de la cuenta representa cada pieza (para mostrar lo
+    // configurado y resaltar dónde se corta el tráfico; ver public/arquitectura.js).
+    // Solo señala lo que ya existe; lo que describir.js no conoce (el ciclo de
+    // vida, IAM, los costos) se queda sin `recursos`. Se buscan donde los busca
+    // su `hecho` (la red en VPC propias; lo demás, en cualquier VPC).
+    // La zona A es la primera (en orden alfabético) en la que hay algo; la B, la segunda.
+    const enZona = (lista, k) => {
+      const azs = [...new Set(lista.map((s) => s.az))].sort();
+      return lista.filter((s) => s.az === azs[k]).map((s) => s.id);
+    };
+    const sgsAlb = (e) => albs(e).flatMap((b) => b.gruposSeguridad ?? []);
+    const miembros = (e) => asgs(e).flatMap((g) => (g.instancias ?? []).map((m) => (e.instancias ?? []).find((i) => i.id === m.id)).filter((i) => i && i.estado !== 'terminated'));
+    const plantillasUsadas = (e) => {
+      const ids = new Set(asgs(e).map((g) => g.plantilla?.id));
+      const todas = e.autoscaling?.plantillas ?? [];
+      const usadas = todas.filter((p) => ids.has(p.id));
+      return usadas.length ? usadas : todas;
+    };
+    const sgsWeb = (e) => [
+      ...new Set([
+        ...miembros(e).flatMap((i) => i.gruposSeguridad ?? []),
+        ...plantillasUsadas(e).flatMap((p) => p.versiones?.find((v) => v.numero === p.versionDefault)?.datos?.gruposSeguridad ?? [])
+      ])
+    ];
+    const sgsBase = (e) => bases(e).flatMap((b) => b.gruposSeguridad ?? []);
+    const sentido = (ids, s) => ids.map((id) => `${id}:${s}`);
+    const servidoresEnZona = (e, k) => {
+      const lista = miembros(e);
+      const azs = [...new Set(lista.map((i) => i.az))].sort();
+      return lista.filter((i) => i.az === azs[k]).map((i) => i.id);
+    };
+
     return {
       titulo: 'Agroservicios El Surco en AWS',
       objetivo: 'El portal de apartados sigue en línea aunque falle un servidor o una zona; los pedidos y los certificados quedan protegidos, y TI y la administración se enteran a tiempo.',
@@ -276,21 +308,22 @@ export const LAB = {
         // La región, la red de la empresa, las dos zonas y sus cuatro subredes.
         { id: 'region', tipo: 'nube', etiqueta: 'Región N. Virginia', detalle: 'us-east-1', col: 0.1, fila: 1, ancho: 8.8, alto: 6.9 },
         { id: 'vpc', tipo: 'vpc', etiqueta: 'Red de la empresa', detalle: x.vpcCidr, en: 'region', col: 0.25, fila: 1.4, ancho: 6.7, alto: 6.35,
-          tarea: 'red', checks: ['vpc'], hecho: (e) => (e.vpcs ?? []).some((v) => !v.porDefecto && v.cidr === x.vpcCidr) },
+          tarea: 'red', checks: ['vpc'], hecho: (e) => (e.vpcs ?? []).some((v) => !v.porDefecto && v.cidr === x.vpcCidr),
+          recursos: (e) => (e.vpcs ?? []).filter((v) => !v.porDefecto && v.cidr === x.vpcCidr).map((v) => v.id) },
         { id: 'zona-a', tipo: 'az', etiqueta: 'Zona A', detalle: 'p. ej. us-east-1a', en: 'vpc', col: 0.4, fila: 2.5, ancho: 3.15, alto: 5.1 },
         { id: 'zona-b', tipo: 'az', etiqueta: 'Zona B', detalle: 'p. ej. us-east-1b', en: 'vpc', col: 3.65, fila: 2.5, ancho: 3.15, alto: 5.1 },
         // «A» se cumple con una subred de ese tipo; «B», con subredes en dos zonas distintas.
         { id: 'publica-a', tipo: 'subred-publica', etiqueta: 'Subred pública', en: 'zona-a', col: 0.55, fila: 2.9, ancho: 2.85, alto: 2.9,
-          tarea: 'red', checks: ['publicas'], hecho: (e) => publicas(e).length >= 1 },
+          tarea: 'red', checks: ['publicas'], hecho: (e) => publicas(e).length >= 1, recursos: (e) => enZona(publicas(e), 0) },
         { id: 'publica-b', tipo: 'subred-publica', etiqueta: 'Subred pública', en: 'zona-b', col: 3.8, fila: 2.9, ancho: 2.85, alto: 2.9,
-          tarea: 'red', checks: ['publicas'], hecho: (e) => zonas(publicas(e)) >= 2 },
+          tarea: 'red', checks: ['publicas'], hecho: (e) => zonas(publicas(e)) >= 2, recursos: (e) => enZona(publicas(e), 1) },
         { id: 'privada-a', tipo: 'subred-privada', etiqueta: 'Subred privada', en: 'zona-a', col: 0.55, fila: 5.95, ancho: 2.85, alto: 1.5,
-          tarea: 'red', checks: ['privadas'], hecho: (e) => privadas(e).length >= 1 },
+          tarea: 'red', checks: ['privadas'], hecho: (e) => privadas(e).length >= 1, recursos: (e) => enZona(privadas(e), 0) },
         { id: 'privada-b', tipo: 'subred-privada', etiqueta: 'Subred privada', en: 'zona-b', col: 3.8, fila: 5.95, ancho: 2.85, alto: 1.5,
-          tarea: 'red', checks: ['privadas'], hecho: (e) => zonas(privadas(e)) >= 2 },
+          tarea: 'red', checks: ['privadas'], hecho: (e) => zonas(privadas(e)) >= 2, recursos: (e) => enZona(privadas(e), 1) },
         // El grupo de Auto Scaling cruza las dos zonas (sin decir en qué subredes van los servidores).
         { id: 'asg', tipo: 'grupo', etiqueta: 'Grupo de Auto Scaling', detalle: `${x.asg} · 2 o más`, en: 'vpc', col: 1.2, fila: 4.35, ancho: 4.75, alto: 1.35,
-          tarea: 'portal', checks: ['asg', 'salud', 'en-su-red'], hecho: (e) => asgs(e).length > 0 },
+          tarea: 'portal', checks: ['asg', 'salud', 'en-su-red'], hecho: (e) => asgs(e).length > 0, recursos: (e) => asgs(e).map((g) => g.arn ?? g.nombre) },
         // Lo que vive en la cuenta, no en una región.
         { id: 'global', tipo: 'grupo', etiqueta: 'Toda la cuenta (global)', col: 0.1, fila: 8.05, ancho: 8.8, alto: 1.45 },
 
@@ -303,30 +336,33 @@ export const LAB = {
 
         // La entrada del portal.
         { id: 'igw', tipo: 'igw', etiqueta: 'Internet Gateway', en: 'vpc', col: 3.1, fila: 1.5,
-          tarea: 'red', checks: ['publicas'], hecho: (e) => { const ids = propias(e); return (e.igws ?? []).some((g) => ids.has(g.vpcId)); } },
+          tarea: 'red', checks: ['publicas'], hecho: (e) => { const ids = propias(e); return (e.igws ?? []).some((g) => ids.has(g.vpcId)); },
+          recursos: (e) => { const ids = propias(e); return (e.igws ?? []).filter((g) => ids.has(g.vpcId)).map((g) => g.id); } },
         { id: 'alb', tipo: 'alb', etiqueta: 'Balanceador', detalle: x.alb, en: 'vpc', col: 3.1, fila: 3.25,
-          tarea: 'portal', checks: ['alb', 'pagina', 'en-su-red'], hecho: (e) => albs(e).length > 0 },
+          tarea: 'portal', checks: ['alb', 'pagina', 'en-su-red'], hecho: (e) => albs(e).length > 0, recursos: (e) => albs(e).flatMap((b) => [b.arn, ...(b.gruposSeguridad ?? [])]) },
         { id: 'reparto', tipo: 'generico', etiqueta: 'Reparto', detalle: 'a los sanos', en: 'vpc', col: 4.725, fila: 3.25,
-          tarea: 'portal', checks: ['sanos', 'en-su-red'], hecho: (e) => (e.elb?.gruposDestino ?? []).length > 0 },
+          tarea: 'portal', checks: ['sanos', 'en-su-red'], hecho: (e) => (e.elb?.gruposDestino ?? []).length > 0, recursos: (e) => (e.elb?.gruposDestino ?? []).map((t) => t.arn) },
 
         // Los servidores del grupo.
         { id: 'web-a', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona A', en: 'asg', col: 1.475, fila: 4.7,
-          tarea: 'portal', checks: ['sanos', 'en-su-red'], hecho: (e) => enServicio(e).length >= 1 },
+          tarea: 'portal', checks: ['sanos', 'en-su-red'], hecho: (e) => enServicio(e).length >= 1, recursos: (e) => servidoresEnZona(e, 0) },
         { id: 'plantilla', tipo: 'plantilla', etiqueta: 'Plantilla', detalle: x.plantilla, en: 'asg', col: 3.1, fila: 4.7,
-          tarea: 'portal', checks: ['plantilla'], hecho: (e) => (e.autoscaling?.plantillas ?? []).length > 0 },
+          tarea: 'portal', checks: ['plantilla'], hecho: (e) => (e.autoscaling?.plantillas ?? []).length > 0, recursos: (e) => plantillasUsadas(e).map((p) => p.id) },
         { id: 'web-b', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona B', en: 'asg', col: 4.725, fila: 4.7,
-          tarea: 'portal', checks: ['sanos', 'en-su-red'], hecho: (e) => zonas(enServicio(e)) >= 2 },
+          tarea: 'portal', checks: ['sanos', 'en-su-red'], hecho: (e) => zonas(enServicio(e)) >= 2, recursos: (e) => servidoresEnZona(e, 1) },
 
         // La base de pedidos: un solo nodo (no se dibuja cómo sobrevive a una zona caída).
         { id: 'base', tipo: 'rds', etiqueta: 'Base de pedidos', detalle: 'MySQL', en: 'privada-a', col: 1.475, fila: 6.35,
-          tarea: 'pedidos', checks: ['existe', 'dos-zonas', 'privada', 'cifrada', 'retencion'], hecho: (e) => bases(e).length > 0 },
+          tarea: 'pedidos', checks: ['existe', 'dos-zonas', 'privada', 'cifrada', 'retencion'], hecho: (e) => bases(e).length > 0, recursos: (e) => bases(e).map((b) => b.id) },
 
         // Los servicios de la región, fuera de la VPC.
-        { id: 'tema', tipo: 'sns', etiqueta: 'Tema de avisos', detalle: x.tema, en: 'region', col: 7.6, fila: 1.5 },
+        { id: 'tema', tipo: 'sns', etiqueta: 'Tema de avisos', detalle: x.tema, en: 'region', col: 7.6, fila: 1.5, recursos: (e) => (e.sns?.temas ?? []).map((t) => t.arn) },
         { id: 'alarma', tipo: 'cloudwatch', etiqueta: 'Alarma', detalle: 'CPU en conjunto', en: 'region', col: 7.6, fila: 3,
-          tarea: 'vigilancia', checks: ['alarma'], hecho: (e) => alarmas(e).length > 0 },
+          tarea: 'vigilancia', checks: ['alarma'], hecho: (e) => alarmas(e).length > 0, recursos: (e) => alarmas(e).map((a) => a.arn ?? a.nombre) },
+        // El bucket heredado se señala solo cuando ya quedó corregido (igual que su `hecho`):
+        // antes, su ficha diría qué le cambió el proveedor, y encontrarlo es parte del examen.
         { id: 'certificados', tipo: 's3', etiqueta: 'Certificados', detalle: x.bucket, en: 'region', col: 7.6, fila: 5.4,
-          tarea: 'certificados', checks: ['bloqueo'], hecho: (e) => protegido(bucket(e)) },
+          tarea: 'certificados', checks: ['bloqueo'], hecho: (e) => protegido(bucket(e)), recursos: (e) => (protegido(bucket(e)) ? [x.bucket] : []) },
         { id: 'archivo', tipo: 'generico', etiqueta: 'Archivo barato', detalle: `a los ${x.diasArchivo} días`, en: 'region', col: 7.6, fila: 6.85,
           tarea: 'certificados', checks: ['archivo', 'clase', 'sin-borrar'], hecho: (e) => (bucket(e)?.ciclo ?? []).some((r) => r.estado === 'Enabled') },
 
@@ -339,13 +375,15 @@ export const LAB = {
       flechas: [
         // El camino de un agricultor. Las puertas (grupos de seguridad) son las flechas con texto.
         { de: 'agricultores', a: 'igw', texto: 'HTTP 80',
-          tarea: 'puertas', checks: ['alb-abierto'], hecho: (e) => abre(e, 80, (o) => o === '0.0.0.0/0') },
+          tarea: 'puertas', checks: ['alb-abierto'], hecho: (e) => abre(e, 80, (o) => o === '0.0.0.0/0'), recursos: (e) => sentido(sgsAlb(e), 'entrada') },
         { de: 'igw', a: 'alb' },
         { de: 'alb', a: 'reparto', texto: 'reparte' },
         { de: 'reparto', a: 'asg', texto: 'solo del balanceador',
-          tarea: 'puertas', checks: ['web-solo-alb', 'sin-ssh'], hecho: (e) => abre(e, 80, deOtroGrupo) },
+          tarea: 'puertas', checks: ['web-solo-alb', 'sin-ssh'], hecho: (e) => abre(e, 80, deOtroGrupo),
+          // El camino balanceador → servidores: la salida del grupo del ALB y la entrada del de los servidores.
+          recursos: (e) => [...sentido(sgsAlb(e), 'salida'), ...sentido(sgsWeb(e), 'entrada')] },
         { de: 'web-a', a: 'base', texto: 'solo servidores',
-          tarea: 'puertas', checks: ['db-solo-web'], hecho: (e) => abre(e, 3306, deOtroGrupo) },
+          tarea: 'puertas', checks: ['db-solo-web'], hecho: (e) => abre(e, 3306, deOtroGrupo), recursos: (e) => [...sentido(sgsWeb(e), 'salida'), ...sentido(sgsBase(e), 'entrada')] },
         // Apoyo (punteadas): el permiso, la vigilancia, el aviso y el archivo.
         { de: 'rol', a: 'asg', tipo: 'apoyo', texto: 'hoy y mañana',
           tarea: 'acceso', checks: ['servidores', 'futuros'],
@@ -355,7 +393,8 @@ export const LAB = {
           } },
         { de: 'asg', a: 'alarma', tipo: 'apoyo', codo: 'hv', texto: 'CPU' },
         { de: 'alarma', a: 'tema', tipo: 'apoyo', texto: 'avisa',
-          tarea: 'vigilancia', checks: ['aviso'], hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))) },
+          tarea: 'vigilancia', checks: ['aviso'], hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))),
+          recursos: (e) => alarmas(e).map((a) => a.arn ?? a.nombre) },
         { de: 'tema', a: 'correo-ti', tipo: 'apoyo', texto: 'correo' },
         { de: 'certificados', a: 'archivo', tipo: 'apoyo', texto: `a los ${x.diasArchivo} días` }
       ]

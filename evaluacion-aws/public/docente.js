@@ -848,6 +848,7 @@ function pintarDetalle(d) {
   const pestanas = [
     d.teoria && ['teoria', 'Teórica'],
     d.practica && ['practica', 'Laboratorio'],
+    d.practica?.cuenta && ['arquitectura', 'Arquitectura'],
     d.practica && ['cuenta', 'Su cuenta'],
     d.practica && ['bitacora', `Bitácora (${d.practica.bitacora.length})`],
     d.practica && (d.practica.asistente.length || d.evaluacion.asistente) && ['asistente', `Asistente (${d.practica.asistente.filter((m) => m.rol === 'alumno').length})`]
@@ -860,6 +861,7 @@ function pintarDetalle(d) {
     </div>
     ${d.teoria ? `<section data-dpanel="teoria">${detalleTeoria(d)}</section>` : ''}
     ${d.practica ? `<section data-dpanel="practica">${detallePractica(d)}</section>` : ''}
+    ${d.practica?.cuenta ? '<section data-dpanel="arquitectura"><div id="arq-docente"><p class="sutil">Preparando el diagrama…</p></div></section>' : ''}
     ${d.practica ? `<section data-dpanel="cuenta">${detalleCuenta(d)}</section>` : ''}
     ${d.practica ? `<section data-dpanel="bitacora">${detalleBitacora(d)}</section>` : ''}
     ${d.practica ? `<section data-dpanel="asistente">${detalleAsistente(d)}</section>` : ''}`;
@@ -869,6 +871,7 @@ function pintarDetalle(d) {
     $('detalle-cuerpo').querySelectorAll('[data-dp]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.dp === k)));
     $('detalle-cuerpo').querySelectorAll('[data-dpanel]').forEach((s) => (s.hidden = s.dataset.dpanel !== k));
     if (k === 'cuenta') montarCuenta(d);
+    if (k === 'arquitectura') montarArquitectura(d);
   };
   $('detalle-cuerpo').querySelector('.pestanas-lab').addEventListener('click', (e) => {
     const b = e.target.closest('[data-dp]');
@@ -1002,6 +1005,93 @@ async function montarCuenta(d) {
   } catch (e) {
     console.error(e);
     contenedor.innerHTML = '<p style="color:#fff;padding:20px">No pude abrir la consola simulada.</p>';
+  }
+}
+
+/**
+ * El diagrama de arquitectura con la cuenta del alumno (2026-11-27): las marcas
+ * de la rúbrica, dónde se corta el tráfico (public/consola/fallas.js) en rojo y
+ * lo que configuró en cada pieza. Abre con la primera falla elegida.
+ */
+async function montarArquitectura(d) {
+  const caja = $('arq-docente');
+  if (!caja || caja.dataset.montado) return;
+  caja.dataset.montado = '1';
+  try {
+    const [{ LABS }, nucleo, info, { buscarFallas }] = await Promise.all([
+      import('./labs/index.js'),
+      import('./arquitectura.js'),
+      import('./arquitectura-info.js'),
+      import('./consola/fallas.js')
+    ]);
+    if (!caja.isConnected) return;
+    const LAB = LABS.get(d.evaluacion.lab);
+    if (typeof LAB?.arquitectura !== 'function') {
+      caja.innerHTML = '<p class="sutil">Este laboratorio no tiene diagrama de arquitectura.</p>';
+      return;
+    }
+    const p = d.practica;
+    const cuenta = p.cuenta;
+    const arq = LAB.arquitectura(p.datos ?? {});
+    const tareas = (p.resultado ?? p.enCurso)?.tareas ?? null;
+    const estados = nucleo.estadosDe(arq, cuenta, tareas ? { tareas } : null);
+    const fallas = buscarFallas(cuenta);
+    const porPieza = nucleo.fallasPorPieza(arq, cuenta, fallas);
+    const recursos = nucleo.recursosDe(arq, cuenta);
+    const piezas = new Map(nucleo.piezasDe(arq).map((x) => [x.id, x]));
+    const tituloTarea = new Map(LAB.tareas(p.datos ?? {}).map((t, i) => [t.id, `${t.bono ? 'Bono' : `Tarea ${i + 1}`} · ${t.titulo}`]));
+    let elegida = Object.keys(porPieza).find((id) => piezas.has(id)) ?? null;
+    let verConfig = true;
+
+    const ficha = () => {
+      const pz = elegida ? piezas.get(elegida) : null;
+      if (!pz) return '<p class="sutil">Toca una pieza del diagrama para ver qué configuró y qué le falta.</p>';
+      const est = estados[pz.id] ?? 'falta';
+      const t = (tareas ?? []).find((x) => x.id === pz.tarea);
+      const propios = (t?.checks ?? []).filter((c) => !pz.checks.length || pz.checks.includes(c.id));
+      const faltan = propios.filter((c) => !c.ok);
+      return `<div class="diagrama__detalle">
+        <h3 class="diagrama__pieza">${escapar(pz.etiqueta)}</h3>
+        <p class="diagrama__estado diagrama__estado--${est}">${nucleo.marcaSvg(est, 20)}<span><strong>${escapar(nucleo.ESTADOS[est].nombre)}</strong> · ${escapar(tituloTarea.get(pz.tarea) ?? pz.tarea)}</span></p>
+        ${info.htmlFallasDePieza(fallas, porPieza[pz.id])}
+        ${faltan.length ? `<ul class="diagrama__faltan">${faltan.map((c) => `<li><strong>${escapar(c.texto)}</strong>${c.retro ? `<span>${escapar(c.retro)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+        ${info.htmlConfiguracion(cuenta, recursos[pz.id], { titulo: 'Lo que configuró' }) || '<p class="sutil">Esta pieza todavía no corresponde a nada de su cuenta.</p>'}
+      </div>`;
+    };
+    const pintar = () => {
+      caja.innerHTML = `
+        ${fallas.length ? info.htmlFallas(fallas, porPieza, { elegibles: new Set(piezas.keys()) }) : '<p class="sutil">El simulador recorrió los caminos del tráfico de esta cuenta (balanceador, destinos, Auto Scaling, páginas) y no encontró dónde se corte.</p>'}
+        <div class="arq-docente__barra">
+          <button type="button" class="boton boton--chico diagrama__config" data-config aria-pressed="${verConfig}">${verConfig ? 'Ver el plan' : 'Ver lo que configuró'}</button>
+          <span class="sutil">${p.fuente === 'entrega' ? 'La cuenta tal como la entregó.' : `Su última copia (${hora(p.guardado)}).`} Toca una pieza para ver su configuración.</span>
+        </div>
+        <div class="arq-docente">
+          <div class="arq-docente__lienzo">${nucleo.svgArquitectura(arq, estados, { elegida, fallas: porPieza, detalles: verConfig ? info.detallesDe(arq, cuenta) : null })}</div>
+          <aside class="arq-docente__lado" aria-live="polite">${ficha()}</aside>
+        </div>`;
+    };
+    caja.addEventListener('click', (e) => {
+      if (e.target.closest('[data-config]')) {
+        verConfig = !verConfig;
+        return pintar();
+      }
+      const id = e.target.closest('[data-ver-falla]')?.dataset.verFalla ?? e.target.closest('[data-pieza]')?.dataset.pieza;
+      if (id && piezas.has(id)) {
+        elegida = id;
+        pintar();
+      }
+    });
+    caja.addEventListener('keydown', (e) => {
+      const pieza = (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-pieza]');
+      if (!pieza) return;
+      e.preventDefault();
+      elegida = pieza.dataset.pieza;
+      pintar();
+    });
+    pintar();
+  } catch (e) {
+    console.error(e);
+    caja.innerHTML = `<p class="error">No pude armar el diagrama: ${escapar(e.message)}</p>`;
   }
 }
 

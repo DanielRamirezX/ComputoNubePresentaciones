@@ -37,7 +37,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-import { estadosDe, piezasDe, resumenDe, svgArquitectura, validarArquitectura } from '../../public/arquitectura.js';
+import { estadosDe, piezasDe, recursosDe, resumenDe, svgArquitectura, validarArquitectura } from '../../public/arquitectura.js';
+import { detallesDe } from '../../public/arquitectura-info.js';
+import { buscarFallas } from '../../public/consola/fallas.js';
 import { EXTENSIONES } from '../../public/consola/modelo/registro.js';
 
 import {
@@ -614,6 +616,46 @@ function verificarDiagrama(id, LAB, d, quien, { sol, rSol, ini, rIni }, problema
   } catch (err) {
     problemas.push(`${donde}: svgArquitectura lanzó: ${err.message}`);
   }
+
+  // `recursos` (lo configurado y dónde se corta): no muta ni lanza, da ids de
+  // texto y, con la solución, cada pieza hecha que lo declara ya representa algo.
+  const conRecursos = [...(arq.piezas ?? []), ...(arq.flechas ?? [])].filter((p) => typeof p?.recursos === 'function');
+  for (const [cual, cuenta] of cuentas) {
+    const antes = JSON.stringify(cuenta);
+    for (const p of conRecursos) {
+      try {
+        const r = p.recursos(cuenta);
+        if (!Array.isArray(r) || r.some((x) => typeof x !== 'string')) problemas.push(`${donde}: los recursos de «${nombre(p)}» no son una lista de ids con la cuenta ${cual}`);
+      } catch (err) {
+        problemas.push(`${donde}: los recursos de «${nombre(p)}» lanzaron con la cuenta ${cual}: ${err.message}`);
+      }
+    }
+    if (JSON.stringify(cuenta) !== antes) problemas.push(`${donde}: algún recursos() mutó la cuenta ${cual}`);
+  }
+  const rSolRecursos = recursosDe(arq, sol);
+  for (const p of conRecursos) {
+    const id = nombre(p);
+    if (typeof p.hecho === 'function' && eSol[id] !== 'falta' && !rSolRecursos[id]?.length) problemas.push(`${donde}: «${id}» está hecha en la solución, pero sus recursos no dan nada`);
+  }
+  try {
+    const svg = svgArquitectura(arq, eSolR, { fallas: Object.keys(rSolRecursos), detalles: detallesDe(arq, sol) });
+    if (SOSPECHOSO.test(svg.replace(/<style>[^<]*<\/style>/, ''))) problemas.push(`${donde}: el SVG con fallas y lo configurado trae undefined, null o NaN`);
+  } catch (err) {
+    problemas.push(`${donde}: svgArquitectura con fallas y lo configurado lanzó: ${err.message}`);
+  }
+}
+
+/**
+ * La solución de la rúbrica no tiene fallas de configuración (consola/fallas.js):
+ * si el detector encuentra una, es un falso positivo y el asistente y el
+ * diagrama le dirían al alumno que algo está mal cuando no lo está.
+ */
+function verificarFallasDeLaSolucion(id, sol, quien, problemas) {
+  try {
+    for (const f of buscarFallas(porJson(sol))) problemas.push(`${id}/${quien} (fallas): la solución tiene una falla detectada: ${f.titulo}. ${f.detalle}`);
+  } catch (err) {
+    problemas.push(`${id}/${quien} (fallas): buscarFallas lanzó con la solución: ${err.message}`);
+  }
 }
 
 /* ===================================== los simulacros del examen final (§6.7) */
@@ -858,6 +900,7 @@ export function verificarLabs({ registrar = () => {} } = {}) {
 
         // El diagrama de arquitectura (solo los laboratorios que lo tienen)
         if (typeof LAB.arquitectura === 'function') verificarDiagrama(id, LAB, d, quien, { sol, rSol, ini, rIni }, problemas);
+        verificarFallasDeLaSolucion(id, sol, quien, problemas);
 
         // Alternativas y errores comunes
         const [construir, casos] = ESCENARIOS[id] ?? [null, []];

@@ -15,7 +15,15 @@
 // rúbrica las sube a «Listo» o «Le falta algo». Una revisión hecha con otra
 // versión de la cuenta (`rev`) nunca se pinta como vigente al abrir.
 
-import { ESTADOS, TIPOS, estadosDe, marcaSvg, piezasDe, resumenDe, svgArquitectura } from './arquitectura.js';
+//
+// Además (2026-11-27): con la revisión llegan las fallas que encontró el
+// simulador (consola/fallas.js): el modal avisa arriba dónde se corta el
+// tráfico y pinta en rojo esas piezas. «Ver lo que configuraste» cambia el
+// detalle de cada nodo por lo que de verdad tiene la cuenta, y la ficha de la
+// pieza elegida muestra su configuración (consola/describir.js).
+
+import { ESTADOS, TIPOS, estadosDe, fallasPorPieza, marcaFallaSvg, marcaSvg, piezasDe, recursosDe, resumenDe, svgArquitectura } from './arquitectura.js';
+import { detallesDe, htmlConfiguracion, htmlFallas, htmlFallasDePieza } from './arquitectura-info.js';
 
 const ENTRE_REVISIONES_MS = 3000; // con el modal abierto, como mucho una revisión cada 3 s
 const TRAS_CAMBIO_MS = 900; // y no antes de esto después de un cambio de la cuenta
@@ -86,6 +94,7 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
   let repintado = null;
   let elegida = null;
   let porTarea = false;
+  let verConfig = false; // «Ver lo que configuraste»
   const ya = {}; // el último HTML de cada zona: lo que no cambió no se toca (ni se vuelve a anunciar)
   let observador = null;
 
@@ -111,7 +120,9 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
           <div class="diagrama__guia">
             <ul class="diagrama__leyenda" aria-label="Qué dice cada marca" data-zona="leyenda"></ul>
             <p class="diagrama__nota" data-zona="nota"></p>
+            <button type="button" class="boton boton--chico diagrama__config" data-config aria-pressed="false" title="Cambia el texto de cada pieza por lo que de verdad tiene tu cuenta">Ver lo que configuraste</button>
           </div>
+          <div class="diagrama__fallas" data-zona="fallas"></div>
           <div class="diagrama__lienzo" data-zona="lienzo"></div>
         </div>
         <div class="diagrama__lado">
@@ -132,6 +143,12 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
       if (e.target === dialogo) return cerrar(); // clic en el fondo oscuro
       if (e.target.closest('[data-cerrar]')) return cerrar();
       if (e.target.closest('[data-revisar]')) return revisarAhora();
+      if (e.target.closest('[data-config]')) {
+        verConfig = !verConfig;
+        return pintar();
+      }
+      const falla = e.target.closest('[data-ver-falla]');
+      if (falla) return elegir(falla.dataset.verFalla, { desde: 'lista' });
       const ver = e.target.closest('[data-ver-tarea]');
       if (ver) return verTarea(ver.dataset.verTarea);
       const renglon = e.target.closest('[data-elegir]');
@@ -167,7 +184,17 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
   function calcular() {
     const { cuenta, rev } = estado();
     const estados = estadosDe(arq, cuenta, usada ? revisionParaNucleo(usada, piezas) : null);
-    return { estados, rev, resumen: resumenDe(arq, estados), vigente: Boolean(usada) && usada.rev === rev };
+    // Las fallas vienen con la revisión (el servidor recorre el camino del tráfico).
+    const fallas = Array.isArray(usada?.fallas) ? usada.fallas : [];
+    return {
+      cuenta,
+      estados,
+      rev,
+      fallas,
+      porPieza: fallasPorPieza(arq, cuenta, fallas),
+      resumen: resumenDe(arq, estados),
+      vigente: Boolean(usada) && usada.rev === rev
+    };
   }
 
   /* --------------------------------------------------------------- pintar */
@@ -176,13 +203,18 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
     clearTimeout(repintado);
     repintado = null;
     if (!dialogo) return;
-    const { estados, resumen, vigente } = calcular();
+    const c = calcular();
+    const { estados, resumen, vigente } = c;
     pintarAvance(resumen);
-    pintarLeyenda();
+    pintarLeyenda(c.fallas.length > 0);
     pintarNota(vigente);
-    pintarDiagrama(estados);
-    pintarDetalle(estados);
+    poner('fallas', htmlFallas(c.fallas, c.porPieza, { breve: true, elegibles: new Set(porId.keys()) }));
+    pintarDiagrama(estados, c);
+    pintarDetalle(estados, c);
     pintarLista(estados);
+    const config = dialogo.querySelector('[data-config]');
+    config.setAttribute('aria-pressed', String(verConfig));
+    config.textContent = verConfig ? 'Ver el plan' : 'Ver lo que configuraste';
     const boton = dialogo.querySelector('[data-revisar]');
     boton.hidden = modo !== 'revision';
     boton.disabled = enCurso;
@@ -207,9 +239,12 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
     );
   }
 
-  function pintarLeyenda() {
+  function pintarLeyenda(conFallas) {
     const lista = usada ? ['falta', 'creado', 'pendiente', 'listo'] : ['falta', 'creado'];
-    poner('leyenda', lista.map((e) => `<li>${marcaSvg(e, 18)}<span>${esc(ESTADOS[e].nombre)}</span></li>`).join(''));
+    poner(
+      'leyenda',
+      lista.map((e) => `<li>${marcaSvg(e, 18)}<span>${esc(ESTADOS[e].nombre)}</span></li>`).join('') + (conFallas ? `<li>${marcaFallaSvg(18)}<span>Aquí se corta</span></li>` : '')
+    );
   }
 
   function pintarNota(vigente) {
@@ -233,13 +268,14 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
     poner('nota', html);
   }
 
-  function pintarDiagrama(estados) {
+  function pintarDiagrama(estados, { cuenta, porPieza }) {
     const lienzo = zona('lienzo');
     const activa = document.activeElement;
     const conFoco = lienzo.contains(activa) ? activa.closest('[data-pieza]')?.dataset.pieza : null;
     const izq = lienzo.scrollLeft;
     const arriba = lienzo.scrollTop;
-    if (!poner('lienzo', svgArquitectura(arq, estados, { elegida }))) return;
+    const detalles = verConfig ? detallesDe(arq, cuenta) : null;
+    if (!poner('lienzo', svgArquitectura(arq, estados, { elegida, fallas: porPieza, detalles }))) return;
     // El núcleo escapa todo el texto del SVG: insertarlo con innerHTML es seguro.
     ajustar();
     lienzo.scrollLeft = izq;
@@ -290,7 +326,7 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
     return propios.filter((c) => c && c.ok !== true && c.texto);
   }
 
-  function pintarDetalle(estados) {
+  function pintarDetalle(estados, { cuenta, fallas, porPieza }) {
     const p = elegida ? porId.get(elegida) : null;
     if (!p) {
       poner(
@@ -308,6 +344,7 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
       `<p class="diagrama__clase">${esc(clase)}${p.bono ? ' · <span class="diagrama__bono">Bono (opcional)</span>' : ''}</p>
        <h3 class="diagrama__pieza">${esc(p.etiqueta)}</h3>
        ${p.detalle ? `<p class="diagrama__dato"><code>${esc(p.detalle)}</code></p>` : ''}
+       ${htmlFallasDePieza(fallas, porPieza[p.id], { conDonde: true })}
        <p class="diagrama__estado diagrama__estado--${est}">${marcaSvg(est, 20)}<span><strong>${esc(ESTADOS[est].nombre)}.</strong> ${esc(explicacion(est))}</span></p>
        ${
          est === 'pendiente'
@@ -316,6 +353,7 @@ export function crearModalArquitectura({ arq, tareas = [], examen = false, estad
              : '<p class="sutil">Abre la pestaña «Mi avance» para ver el detalle de su tarea.</p>'
            : ''
        }
+       ${htmlConfiguracion(cuenta, recursosDe(arq, cuenta)[p.id])}
        <p class="diagrama__tarea">Es parte de <strong>${esc(nombreTarea(p.tarea))}</strong></p>
        ${numTarea.has(p.tarea) ? `<button type="button" class="boton boton--chico" data-ver-tarea="${esc(p.tarea)}">Ver la tarea ${icono('i-flecha')}</button>` : ''}`
     );

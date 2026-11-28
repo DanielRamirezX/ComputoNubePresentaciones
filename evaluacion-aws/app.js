@@ -2,6 +2,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { buscarFallas } from './public/consola/fallas.js';
 import { LABS } from './public/labs/index.js';
 import { almacen, llave as llaveAlumno } from './src/almacen.js';
 import { MAX_CARACTERES, MAX_PREGUNTAS, hayLlave, responder } from './src/asistente.js';
@@ -222,6 +223,11 @@ export function crearApp() {
   const sinRepaso = (tareas) =>
     (tareas ?? []).map((t) => (Array.isArray(t?.checks) ? { ...t, checks: t.checks.map(({ repaso: _repaso, ...c }) => c) } : t));
   const aMedioSimulacro = (ev, r) => (tipoDe(ev) === 'simulacro' ? { ...r, tareas: sinRepaso(r.tareas) } : r);
+  // Dónde se corta el tráfico (public/consola/fallas.js), para que «Revisar mi
+  // avance» y el diagrama lo señalen. En un simulacro va sin `donde` (en qué
+  // parte de la consola se ve): ahí la retro es diagnóstico, sin receta.
+  const fallasParaAlumno = (ev, cuenta) =>
+    buscarFallas(cuenta).map(({ id, tipo, titulo, detalle, donde, recursos }) => (tipoDe(ev) === 'simulacro' ? { id, tipo, titulo, detalle, recursos } : { id, tipo, titulo, detalle, donde, recursos }));
 
   /**
    * Lo que ve el alumno de su práctica. Con la retro completa, cada punto dice
@@ -524,8 +530,8 @@ export function crearApp() {
     const cuenta = cuentaDe(cuerpo);
     const inicio = almacen.inicio(alumno, ev.id, 'practica') ?? almacen.iniciar(alumno, ev.id, 'practica');
     almacen.guardarCopia(alumno, ev.id, { estado: cuenta, rev: revDe(cuerpo.rev), identidad: inicio.identidad });
-    const { resultado } = calificar(ev, cuenta, inicio.identidad);
-    enviarJson(res, 200, { ...marca(), revision: { ...aMedioSimulacro(ev, resultado), porcentaje: pct(resultado.obtenidos, resultado.total) } });
+    const { cuenta: avanzada, resultado } = calificar(ev, cuenta, inicio.identidad);
+    enviarJson(res, 200, { ...marca(), revision: { ...aMedioSimulacro(ev, resultado), porcentaje: pct(resultado.obtenidos, resultado.total), fallas: fallasParaAlumno(ev, avanzada) } });
   });
 
   // El asistente de IA (src/asistente.js). Como «Revisar mi avance», guarda la
@@ -567,7 +573,7 @@ export function crearApp() {
     pensando.add(quien);
     let respuesta;
     try {
-      respuesta = await responder({ tipo: tipoDe(ev), lab, datos, resultado, bitacora: avanzada.bitacora, historial, pregunta });
+      respuesta = await responder({ tipo: tipoDe(ev), lab, datos, resultado, bitacora: avanzada.bitacora, historial, pregunta, fallas: buscarFallas(avanzada) });
     } finally {
       pensando.delete(quien);
     }
@@ -676,10 +682,12 @@ export function crearApp() {
   app.post('/api/practica/intento/calificar', async (req, res) => {
     const cuerpo = await leerJson(req, LIMITE_CUERPO_CUENTA);
     const { ev, entrega, cfg } = intentoDe(cuerpo, 'practica');
-    const { resultado } = calificar(ev, cuentaDe(cuerpo), identidadDe(entrega));
+    const { cuenta: avanzada, resultado } = calificar(ev, cuentaDe(cuerpo), identidadDe(entrega));
     const intento = { ...baseIntento(entrega), obtenidos: resultado.obtenidos, total: resultado.total, tareas: resultado.tareas };
     const como = cuerpo.terminar === true;
-    enviarJson(res, 200, { ...marca(), resultado: { ...resultadoPractica(ev, intento, cfg.retro, { como }), intento: true } });
+    // Con la retro completa, el diagrama también señala dónde se corta el tráfico.
+    const fallas = cfg.retro === 'completa' ? { fallas: fallasParaAlumno(ev, avanzada) } : {};
+    enviarJson(res, 200, { ...marca(), resultado: { ...resultadoPractica(ev, intento, cfg.retro, { como }), intento: true, ...fallas } });
   });
 
   // El navegador regresa los comprobantes de entregas que el servidor ya no

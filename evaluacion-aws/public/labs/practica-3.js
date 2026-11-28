@@ -311,6 +311,17 @@ export const LAB = {
         (r.destinos ?? []).some((d) => (d.tipo === 'lambda' || String(d.arn ?? '').includes(':lambda:')) && funciones(e).some((f) => f.arn === d.arn || f.nombre === d.arn))
       );
 
+    // `recursos(e)`: qué ids de la cuenta representa cada pieza (para mostrar lo
+    // configurado; ver public/arquitectura.js). Solo el bucket, la alarma y el
+    // tema: Route 53, CloudFront, SQS, Lambda, DynamoDB y EventBridge no se saben
+    // describir, así que sus piezas no llevan recursos.
+    const idAlarma = (a) => a.arn ?? a.nombre;
+    const temas = (e) => (e.sns?.temas ?? []).map((t) => t.arn).filter(Boolean);
+    const alarmasDeLaCola = (e) => {
+      const nombres = [x.cola, `${x.cola}.fifo`];
+      return alarmas(e).filter((a) => a.metrica?.namespace === 'AWS/SQS' && nombres.includes(a.metrica?.dimensiones?.QueueName));
+    };
+
     return {
       titulo: 'La taquilla del Festival Jacaranda',
       objetivo: 'Una taquilla sin servidores que aguanta la hora pico: el sitio sale de CloudFront con su dominio, cada compra se forma en una cola que una función procesa a su ritmo, y si los pedidos se atoran el equipo de guardia se entera.',
@@ -328,7 +339,8 @@ export const LAB = {
           tarea: 'sitio', checks: ['raiz', 'abre'], hecho: (e) => origenes(e).length > 0 },
         { id: 'sitio', tipo: 's3', etiqueta: 'Sitio privado', detalle: x.bucket, col: 6, fila: 0.3,
           tarea: 'sitio', checks: ['privado', 'politica'],
-          hecho: (e) => { const b = bucket(e); return Boolean(b) && (bloqueado(b) || !politicaEsPublica(b.politica)); } },
+          hecho: (e) => { const b = bucket(e); return Boolean(b) && (bloqueado(b) || !politicaEsPublica(b.politica)); },
+          recursos: (e) => [bucket(e)?.nombre].filter(Boolean) },
 
         // En medio: los pedidos.
         { id: 'cola', tipo: 'sqs', etiqueta: 'Cola de pedidos', detalle: x.cola, col: 2, fila: 2.3,
@@ -346,9 +358,9 @@ export const LAB = {
           tarea: 'dlq', bono: true, checks: ['dlq'],
           hecho: (e) => colas(e).some((c) => c.nombre === x.dlq) || Boolean(colaPedidos(e)?.dlq) },
         { id: 'alarma', tipo: 'cloudwatch', etiqueta: 'Alarma de cola atorada', detalle: x.alarma, col: 2, fila: 4,
-          tarea: 'alarma', checks: ['umbral'], hecho: (e) => alarmas(e).length > 0 },
+          tarea: 'alarma', checks: ['umbral'], hecho: (e) => alarmas(e).length > 0, recursos: (e) => alarmas(e).map(idAlarma) },
         { id: 'tema', tipo: 'sns', etiqueta: 'Tema de avisos', detalle: x.tema, col: 4, fila: 4,
-          tarea: 'avisos', checks: ['tema'], hecho: (e) => (e.sns?.temas ?? []).length > 0 },
+          tarea: 'avisos', checks: ['tema'], hecho: (e) => (e.sns?.temas ?? []).length > 0, recursos: temas },
         { id: 'apartados', tipo: 'lambda', etiqueta: 'Libera apartados', detalle: x.funcionApartados, col: 6, fila: 4,
           tarea: 'programado', checks: ['destino'],
           hecho: (e) => funciones(e).some((f) => f.nombre === x.funcionApartados) || invocaLambda(e) },
@@ -377,14 +389,18 @@ export const LAB = {
           hecho: (e) => {
             const nombres = [x.cola, `${x.cola}.fifo`];
             return alarmas(e).some((a) => a.metrica?.namespace === 'AWS/SQS' && nombres.includes(a.metrica?.dimensiones?.QueueName));
-          } },
+          },
+          // La alarma que mira la cola (la cola, de SQS, no se sabe describir).
+          recursos: (e) => alarmasDeLaCola(e).map(idAlarma) },
         { de: 'alarma', a: 'tema', tipo: 'apoyo', texto: 'avisa',
           tarea: 'alarma', checks: ['accion', 'llega'],
-          hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))) },
+          hecho: (e) => alarmas(e).some((a) => (a.acciones?.ALARM ?? []).some((arn) => String(arn).startsWith('arn:aws:sns:'))),
+          recursos: (e) => alarmas(e).map(idAlarma) },
+        // Las suscripciones viven en el tema.
         { de: 'tema', a: 'guardia', tipo: 'apoyo', texto: 'correo',
-          tarea: 'avisos', checks: ['correo'], hecho: (e) => subs(e).some((s) => String(s.protocolo ?? '').startsWith('email')) },
+          tarea: 'avisos', checks: ['correo'], hecho: (e) => subs(e).some((s) => String(s.protocolo ?? '').startsWith('email')), recursos: temas },
         { de: 'tema', a: 'incidentes', tipo: 'apoyo', texto: 'suscrita',
-          tarea: 'avisos', checks: ['cola'], hecho: (e) => subs(e).some((s) => s.protocolo === 'sqs') },
+          tarea: 'avisos', checks: ['cola'], hecho: (e) => subs(e).some((s) => s.protocolo === 'sqs'), recursos: temas },
         // Lo programado.
         { de: 'regla', a: 'apartados', tipo: 'apoyo', texto: 'invoca',
           tarea: 'programado', checks: ['destino'], hecho: invocaLambda },

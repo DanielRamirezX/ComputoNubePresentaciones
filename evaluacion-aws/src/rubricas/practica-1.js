@@ -46,6 +46,7 @@ import {
   versionDePlantilla
 } from '../../public/consola/modelo.js';
 import { esSubredPublica, probarPagina } from '../../public/consola/red.js';
+import { causaDestinos } from '../../public/consola/fallas.js';
 import { LAB, datosLab } from '../../public/labs/practica-1.js';
 import {
   armar,
@@ -392,7 +393,11 @@ function revisarServidores(estado, x, c) {
     // Si el balanceador los marca unhealthy, el grupo los termina y lanza otros: nunca se quedan.
     const porSalud = asg.actividad.filter((a) => /ELB system health check failure/.test(a.causa ?? '')).length;
     let porQue = '';
-    if (porSalud) {
+    // Si el simulador encontró dónde se corta el camino, eso es lo que se dice (consola/fallas.js).
+    const falla = (asg.gruposDestino ?? []).map((arn) => causaDestinos(estado, arn)).find(Boolean);
+    if (falla) {
+      porQue = ` ${porSalud ? `El grupo ya reemplazó ${porSalud} servidor(es): nacen, no pasan el health check y salen. ` : ''}${falla.detalle}`;
+    } else if (porSalud) {
       porQue = ` El grupo ya reemplazó ${porSalud} servidor(es) porque el balanceador los marcó unhealthy: nacen, no contestan el health check y salen. Revisa que el grupo web deje entrar el 80 desde el grupo del balanceador (tarea de seguridad) y que la plantilla use Amazon Linux 2023 con el User data tal cual (instala Apache).`;
     } else if (fallo) porQue = ` La última actividad fallida dice: «${fallo.descripcion}». Revísala en la pestaña Activity.`;
     else if (pendientes) porQue = ' Espera unos segundos y vuelve a revisar.';
@@ -477,7 +482,11 @@ function revisarBalanceador(estado, x, c) {
     const destinos = tg?.destinos ?? [];
     const malo = destinos.find((dd) => dd.salud === 'unhealthy');
     let porQue = '';
-    if (r.codigoHttp === 503 && !destinos.length) porQue = 'Un 503 del balanceador significa que su grupo de destino no tiene servidores registrados: conecta tu grupo de Auto Scaling al grupo de destino.';
+    // Si el simulador encontró dónde se corta el camino, eso va primero: aunque
+    // los destinos digan «initial», son los reemplazos de un ciclo que no acaba.
+    const falla = destinos.length ? causaDestinos(estado, tg?.arn) : null;
+    if (falla) porQue = `El grupo de destino tiene ${destinos.length} servidor(es) registrados y ninguno sano. ${falla.detalle}`;
+    else if (r.codigoHttp === 503 && !destinos.length) porQue = 'Un 503 del balanceador significa que su grupo de destino no tiene servidores registrados: conecta tu grupo de Auto Scaling al grupo de destino.';
     else if (r.codigoHttp === 503 && destinos.every((dd) => dd.salud === 'initial')) porQue = `Los ${destinos.length} servidores registrados todavía están en «initial» (el balanceador apenas los está revisando): espera unos segundos.`;
     else if (destinos.length) {
       porQue = `El grupo de destino tiene ${destinos.length} servidor(es) registrados, pero ninguno sano${malo?.motivo ? ` (${malo.motivo.codigo}: ${malo.motivo.descripcion})` : ''}. Revisa que el grupo web deje entrar el 80 desde el grupo del balanceador y que la plantilla use Amazon Linux 2023 con el User data tal cual (instala Apache).`;
