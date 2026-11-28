@@ -92,7 +92,9 @@ export const SESION_12 = {
     corto: 'Examen de práctica',
     resumen: '20 preguntas de gobierno de cuentas, costos y soporte al estilo del examen de certificación, dos de respuesta múltiple, en unos 15 minutos y una sola entrega.',
     plegable: 'Ver cómo es el examen real',
-    sobre: 'el gobierno de cuentas, los costos y el soporte de AWS'
+    sobre: 'el gobierno de cuentas, los costos y el soporte de AWS',
+    // Abierto de arranque, igual que la Práctica 4 del simulador (2026-11-27).
+    abierta: true
   },
 
   capitulos: [
@@ -258,7 +260,6 @@ export const SESION_12 = {
             'Poner en orden la cuenta de una cadena de cafeterías: nada expuesto, nada pagado de más, Producción y Pruebas separadas con límites que nadie se salta, el gasto repartido por ambiente, avisos antes de pasarse del presupuesto y el soporte justo para el negocio.',
           necesitas: [
             'Tu perfil de la Ruta: el simulador lo reconoce y le muestra tu avance a tu docente.',
-            'Que tu docente abra la Práctica 4 en su panel.',
             'Una computadora o tableta: la consola en el celular es incómoda.',
             'No necesitas DataCamp ni tarjeta: todo es simulado y no cuesta nada.'
           ],

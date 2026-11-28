@@ -217,7 +217,9 @@ export const EVALUACIONES = [
     fecha: null,
     fechaTexto: 'Sesión 11 de la Ruta AWS',
     resumen: 'Sin servidores y desacoplado: un sitio en S3 con CloudFront, DynamoDB, una cola, una función Lambda y avisos por SNS.',
-    lab: 'practica-3'
+    lab: 'practica-3',
+    // Abierta de arranque, igual que las prácticas 1 y 2 (2026-11-27).
+    abierta: { practica: true }
   },
   {
     ...PRACTICA,
@@ -227,7 +229,9 @@ export const EVALUACIONES = [
     fecha: null,
     fechaTexto: 'Sesión 12 de la Ruta AWS',
     resumen: 'Gobierno y costos: cuentas con reglas, presupuestos, etiquetas, Trusted Advisor y una revisión Well-Architected.',
-    lab: 'practica-4'
+    lab: 'practica-4',
+    // Abierta de arranque, igual que las prácticas 1 y 2 (2026-11-27).
+    abierta: { practica: true }
   },
   {
     ...PRACTICA,
@@ -237,7 +241,9 @@ export const EVALUACIONES = [
     fecha: null,
     fechaTexto: 'Sesión 13 de la Ruta AWS',
     resumen: 'El ensayo del examen final: integra red, cómputo que escala, base administrada, archivos compartidos, respaldos y alertas.',
-    lab: 'practica-5'
+    lab: 'practica-5',
+    // Abierta de arranque, igual que las prácticas 1 y 2 (2026-11-27).
+    abierta: { practica: true }
   },
 
   // ------------------------------------------ simulacros del examen final

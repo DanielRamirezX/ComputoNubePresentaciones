@@ -145,7 +145,9 @@ export const SESION_13 = {
     corto: 'Examen de práctica',
     resumen: '20 preguntas de la migración de la universidad, la nube híbrida y la inteligencia artificial al estilo del examen de certificación, dos de respuesta múltiple, en unos 15 minutos y una sola entrega.',
     plegable: 'Ver cómo es el examen real',
-    sobre: 'la migración de la universidad, la nube híbrida y los servicios de inteligencia artificial'
+    sobre: 'la migración de la universidad, la nube híbrida y los servicios de inteligencia artificial',
+    // Abierto de arranque, igual que la Práctica 5 del simulador (2026-11-27).
+    abierta: true
   },
 
   capitulos: [
@@ -388,7 +390,6 @@ export const SESION_13 = {
             'Montar en 60 minutos, sin pistas paso a paso, el portal de la universidad en AWS: que aguante las inscripciones y la caída de una zona, que nada privado quede expuesto, que los datos estén a salvo y que TI se entere de los problemas y del gasto.',
           necesitas: [
             'Tu perfil de la Ruta: el simulador lo reconoce y le muestra tu avance a tu docente.',
-            'Que tu docente abra la Práctica 5 en su panel.',
             'Una computadora o tableta: la consola en el celular es incómoda.',
             '60 minutos seguidos y lo que viste de la sesión 3 a la 7. No necesitas DataCamp ni tarjeta: todo es simulado.'
           ],

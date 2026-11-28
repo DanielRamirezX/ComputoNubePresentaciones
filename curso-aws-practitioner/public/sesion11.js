@@ -107,7 +107,9 @@ export const SESION_11 = {
     corto: 'Examen de práctica',
     resumen: '20 preguntas sobre arquitecturas sin servidores, analítica y contenedores al estilo del examen de certificación, dos de respuesta múltiple, en unos 15 minutos y una sola entrega.',
     plegable: 'Ver cómo es el examen real',
-    sobre: 'la taquilla del festival, los servicios sin servidores, la analítica y los contenedores'
+    sobre: 'la taquilla del festival, los servicios sin servidores, la analítica y los contenedores',
+    // Abierto de arranque, igual que la Práctica 3 del simulador (2026-11-27).
+    abierta: true
   },
 
   capitulos: [
@@ -276,7 +278,6 @@ export const SESION_11 = {
             'Montar la taquilla del festival sin servidores y desacoplada: el sitio privado servido por CloudFront con su dominio, los boletos en DynamoDB, los pedidos en una cola que procesa una función Lambda, avisos al equipo de guardia, una tarea programada y una alarma que detecta pedidos atorados.',
           necesitas: [
             'Tu perfil de la Ruta: el simulador lo reconoce y le muestra tu avance a tu docente.',
-            'Que tu docente abra la Práctica 3 en su panel.',
             'Una computadora o tableta: la consola en el celular es incómoda.',
             'No necesitas DataCamp ni tarjeta: todo es simulado y no cuesta nada.'
           ],
