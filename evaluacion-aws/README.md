@@ -58,7 +58,8 @@ comporta:
 | `laboratorio` | `lab-s5`, `lab-s6`, `lab-s7` | **sí** (solo práctica) | 55 | 4 a 7 + bono | queda como evidencia; después, «Intentar de nuevo» |
 | `practica` | `practica-1` … `practica-5` | no: la abres en clase | 100 | 5 a 9 + bono | una entrega y luego intentos; asistente opcional (10 preguntas) |
 | `simulacro` | `simulacro-final-1`, `simulacro-final-2` | no: lo abres en clase | 60 (solo práctica) | 4 a 8 + bono | cuenta la primera entrega y luego intentos; sin pistas, con diagrama, «Revisar mi avance» y el asistente como guía (10 preguntas) |
-| `final` | `final` | no | teórica 50 (8 casos × 5), práctica 60 | 5 a 8 + bono | una sola, sin intentos, sin «Revisar mi avance» y con solo la calificación al entregar (cámbialo a completa cuando todos terminen) |
+| `teorico` | `simulacro-teorico-1`, `simulacro-teorico-2` | no: lo abres en clase | 50 (solo teórica, 8 casos × 5) | — | cuenta la primera entrega y luego intentos; van aparte de los simulacros prácticos (el alumno decide por cuál empieza) |
+| `final` | `final` | no | práctica 60 (la teórica la aplicas por tu cuenta, fuera de la plataforma) | 5 a 8 + bono | una sola, sin intentos, sin «Revisar mi avance» y con solo la calificación al entregar (cámbialo a completa cuando todos terminen) |
 
 Mientras un laboratorio, una práctica o el banco del final no existan, su
 tarjeta dice **«En preparación»**: nadie lo puede abrir por accidente y nada
@@ -113,6 +114,16 @@ la temporada de siembra» (cuenta casi vacía, siete tareas que dicen la
 necesidad y dejan deducir la opción); el 2, «Marea Alta recibe los pedidos de
 Cuaresma» (cuenta a medio terminar, cinco tareas que nombran el servicio y la
 opción). Detalle en `SIMULADOR.md` §6.7.
+
+**Los simulacros teóricos del examen final (1 de diciembre de 2026).** Dos
+ensayos de la parte teórica, cada uno con 8 casos de negocio y 40 preguntas de
+opción múltiple en 50 minutos (el 1 algo difícil, el 2 fácil). Son
+evaluaciones **aparte** de los simulacros prácticos, con su propia tarjeta: el
+alumno decide si empieza por el práctico o por el teórico, y no hay
+calificación combinada. Al elegir uno en el panel sale su propio comparativo,
+«Los dos simulacros teóricos, lado a lado». **La teórica del examen final no
+está en la plataforma:** la aplicas por tu cuenta, y la evaluación `final`
+quedó solo con su parte práctica. Detalle en `SIMULADOR.md` §6.8.
 
 En el panel, el selector agrupa por tipo y trae **«Resumen del simulador»**:
 todos los laboratorios, prácticas y el final en una tabla (abierto o cerrado,
@@ -186,8 +197,8 @@ nada. Los datos se guardan en `data/` o en `DATA_DIR`.
 
 `npm run verificar` comprueba que:
 - los bancos de los simulacros tienen 5 casos y 25 preguntas; un banco con
-  `export const REGLAS` usa las suyas (el del final debe declararlas: 8 casos ×
-  5 preguntas, 50 minutos);
+  `export const REGLAS` usa las suyas (los de los simulacros teóricos del final
+  deben declararlas: 8 casos × 5 preguntas, 50 minutos);
 - la clave está balanceada y no se filtra;
 - cada opción tiene su retro;
 - en cada laboratorio, la solución da 100 y la cuenta inicial da casi 0, con

@@ -5,8 +5,11 @@
 //
 // Los simulacros de octubre siguen sus reglas fijas (5 casos, 25 preguntas,
 // 45 minutos, los 4 temas de las sesiones 1 a 4). Un banco puede declarar las
-// suyas con `export const REGLAS`, y el del examen final debe hacerlo
-// (SIMULADOR.md §6: 8 casos × 5 preguntas, 50 minutos):
+// suyas con `export const REGLAS`, y los de los simulacros teóricos del examen
+// final deben hacerlo, con el formato que tendría la teórica del final
+// (SIMULADOR.md §6.8: 8 casos × 5 preguntas, 50 minutos). El banco `final` se
+// conserva y se revisa con sus propias REGLAS, aunque ya ninguna evaluación lo
+// use (la teórica del final se aplica fuera de la plataforma):
 //
 //   export const REGLAS = {
 //     casos: 8, preguntasPorCaso: 5, minutos: 50,
@@ -42,15 +45,17 @@ const DE_OCTUBRE = {
   maxCorrectaMasLarga: 8
 };
 
-// Lo que pide SIMULADOR.md §6 para la teórica del examen final.
+// Lo que pide SIMULADOR.md §6 para la teórica del examen final y para sus
+// simulacros teóricos (tipo 'teorico').
 const DEL_FINAL = { casos: 8, preguntasPorCaso: 5, minutos: 50 };
+const COMO_EL_FINAL = ['final', 'teorico'];
 
 const tipoDelBanco = (id) => tipoDe(EVALUACIONES.find((ev) => ev.teoria === id));
 
 /** Las reglas de un banco: las de octubre, o las que declara en REGLAS (completadas). */
 function reglasDe(id, banco) {
   const tipo = tipoDelBanco(id);
-  if (!banco.REGLAS && tipo !== 'final') return DE_OCTUBRE;
+  if (!banco.REGLAS && !COMO_EL_FINAL.includes(tipo)) return DE_OCTUBRE;
   const r = banco.REGLAS ?? {};
   const casos = r.casos ?? DEL_FINAL.casos;
   const preguntasPorCaso = r.preguntasPorCaso ?? DEL_FINAL.preguntasPorCaso;
@@ -95,9 +100,9 @@ function revisarBanco(id, banco) {
   const OPCIONES = R.opciones;
   const PALABRAS_HISTORIA = R.palabrasHistoria;
 
-  if (tipoDelBanco(id) === 'final') {
-    if (!banco.REGLAS) err('el banco del examen final debe exportar REGLAS (8 casos × 5 preguntas, 50 minutos)');
-    for (const [k, v] of Object.entries(DEL_FINAL)) if (R[k] !== v) err(`REGLAS.${k} es ${R[k]}; el examen final pide ${v}`);
+  if (COMO_EL_FINAL.includes(tipoDelBanco(id))) {
+    if (!banco.REGLAS) err('el banco de un simulacro teórico (o del examen final) debe exportar REGLAS (8 casos × 5 preguntas, 50 minutos)');
+    for (const [k, v] of Object.entries(DEL_FINAL)) if (R[k] !== v) err(`REGLAS.${k} es ${R[k]}; el formato del examen final pide ${v}`);
   }
   if (!R.temas.length) err('no declara TEMAS');
   if (JSON.stringify(banco.TEMAS) !== JSON.stringify(R.temas)) err(`TEMAS debe ser ${JSON.stringify(R.temas)}`);

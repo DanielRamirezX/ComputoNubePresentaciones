@@ -436,6 +436,10 @@ const TIPOS = {
     plural: 'Simulacros del examen final',
     texto: 'Un ensayo del examen final en el simulador: 60 minutos para armar un caso completo. Cada tarea te dice el resultado que se necesita, no los pasos, y no hay pistas. Tu docente los abre en clase.'
   },
+  teorico: {
+    plural: 'Simulacros teóricos del examen final',
+    texto: 'Un ensayo de la parte teórica del examen final: casos de negocio con preguntas de opción múltiple, como en el examen AWS Cloud Practitioner. Van aparte de los simulacros prácticos: tú decides por cuál empiezas. Tu docente los abre en clase.'
+  },
   laboratorio: {
     plural: 'Laboratorios de sesión',
     texto: 'La versión de simulador del laboratorio de cada sesión de la Ruta. Siempre están abiertos y se califican solos: tu entrega queda como evidencia y después puedes repetirlos.'
@@ -444,7 +448,7 @@ const TIPOS = {
     plural: 'Prácticas integradoras',
     texto: 'Un caso real completo por sesión, de la 9 a la 13, que integra todo el temario del examen. Tu docente las abre en clase.'
   },
-  final: { plural: 'Examen final', texto: 'Una parte teórica con casos de negocio y una práctica en el simulador. Una sola entrega.' },
+  final: { plural: 'Examen final', texto: 'La parte práctica del examen final: un caso nuevo en el simulador, con una sola entrega. La parte teórica la aplica tu docente por su cuenta.' },
   evaluacion: { plural: 'Evaluaciones de octubre', texto: 'Los simulacros y el bimestral. Puedes ver tu resultado y repetir los simulacros para practicar.' }
 };
 const tipoDe = (ev) => (Object.hasOwn(TIPOS, ev?.tipo ?? '') ? ev.tipo : 'evaluacion');
@@ -453,12 +457,14 @@ const esSoloLab = (ev) => tipoDe(ev) !== 'evaluacion' && !ev.partes?.teoria;
 const nombreParte = (ev, n) => (n === 'practica' && esSoloLab(ev) ? 'Laboratorio' : NOMBRE_PARTE[n]);
 /** «el laboratorio», «la parte práctica»… para armar frases. */
 const laParte = (ev, n) => (nombreParte(ev, n) === 'Laboratorio' ? 'el laboratorio' : `la ${NOMBRE_PARTE[n].toLowerCase()}`);
-/** A dónde regresa «volver»: las de octubre al inicio, lo demás al simulador. */
-const volverDe = (ev) => (tipoDe(ev) === 'evaluacion' ? { ruta: '', texto: 'Mis evaluaciones' } : { ruta: 'simulador', texto: 'Simulador AWS' });
+/** A dónde regresa «volver»: las de octubre y los simulacros teóricos al inicio, lo demás al simulador. */
+const volverDe = (ev) => (['evaluacion', 'teorico'].includes(tipoDe(ev)) ? { ruta: '', texto: 'Mis evaluaciones' } : { ruta: 'simulador', texto: 'Simulador AWS' });
+/** El título de la parte teórica: «Simulacro teórico 1» ya dice que es teórica. */
+const tituloTeoria = (ev) => (tipoDe(ev) === 'teorico' ? ev.titulo : `${ev.titulo} · Parte teórica`);
 
 // «Examen bimestral · parte práctica» ya dice de qué parte es: no se repite.
 const tituloParte = (ev, n) =>
-  esSoloLab(ev) || ev.titulo.toLowerCase().includes(NOMBRE_PARTE[n].toLowerCase()) ? ev.titulo : `${ev.titulo} · ${NOMBRE_PARTE[n]}`;
+  esSoloLab(ev) || tipoDe(ev) === 'teorico' || ev.titulo.toLowerCase().includes(NOMBRE_PARTE[n].toLowerCase()) ? ev.titulo : `${ev.titulo} · ${NOMBRE_PARTE[n]}`;
 const DESCRIBE_PARTE = {
   teoria: 'Casos de negocio con preguntas de opción múltiple · 45 minutos',
   practica: 'Un laboratorio en la consola de AWS simulada · máximo 60 minutos'
@@ -572,7 +578,7 @@ function vistaSinServidor(e) {
 // En el inicio, primero los simulacros del examen final (siempre a la vista,
 // con candado si están cerrados), luego lo de este bimestre (laboratorios,
 // prácticas, el final) y al último lo de octubre. El final solo aparece cuando se abre.
-const ORDEN_TIPOS = ['simulacro', 'laboratorio', 'practica', 'final', 'evaluacion'];
+const ORDEN_TIPOS = ['simulacro', 'teorico', 'laboratorio', 'practica', 'final', 'evaluacion'];
 const visibleEnInicio = (ev) =>
   tipoDe(ev) !== 'final' || ['teoria', 'practica'].some((n) => ev.partes[n] && (ev.partes[n].estado === 'abierta' || ev.partes[n].entrega));
 
@@ -582,7 +588,7 @@ function tarjetaEv(ev) {
   const partes = ['teoria', 'practica'].filter((n) => ev.partes[n]);
   return `
     <a class="tarjeta-ev tarjeta-ev--${tipo}" href="#/${ev.id}">
-      <span class="tarjeta-ev__fecha">${icono(tipo === 'evaluacion' ? 'i-reloj' : tipo === 'final' ? 'i-libro' : tipo === 'simulacro' ? 'i-diana' : 'i-consola')} ${escapar(ev.fechaTexto)}</span>
+      <span class="tarjeta-ev__fecha">${icono(tipo === 'evaluacion' ? 'i-reloj' : tipo === 'final' || tipo === 'teorico' ? 'i-libro' : tipo === 'simulacro' ? 'i-diana' : 'i-consola')} ${escapar(ev.fechaTexto)}</span>
       <h2>${escapar(ev.titulo)}</h2>
       <p class="tarjeta-ev__resumen">${escapar(ev.resumen)}</p>
       <ul class="tarjeta-ev__partes">
@@ -591,7 +597,7 @@ function tarjetaEv(ev) {
             const p = estadoParte(ev, n);
             const nota =
               !p.entrega && p.estado === 'cerrada'
-                ? tipo === 'simulacro'
+                ? tipo === 'simulacro' || tipo === 'teorico'
                   ? 'tu docente lo abre en clase'
                   : 'tu docente la abre en clase'
                 : !p.entrega && p.estado === 'abierta' && p.avance?.tareasTotal
@@ -755,7 +761,10 @@ function notaEntrega(ev) {
   if (tipo === 'practica') {
     return '<p class="sutil">Se entrega <strong>una sola vez</strong> y esa entrega es tu calificación. Después puedes repetirla las veces que quieras para practicar: los intentos no la cambian.</p>';
   }
-  if (tipo === 'final') return '<p class="sutil">Cada parte se entrega <strong>una sola vez</strong> y no se puede repetir. Si algo sale mal, avísale a tu docente en ese momento.</p>';
+  if (tipo === 'final') return '<p class="sutil">Se entrega <strong>una sola vez</strong> y no se puede repetir. Si algo sale mal, avísale a tu docente en ese momento. La parte teórica del examen final la aplica tu docente por su cuenta.</p>';
+  if (tipo === 'teorico') {
+    return '<p class="sutil">Se entrega <strong>una sola vez</strong> y esa entrega es la que ve tu docente. Después puedes repetirlo las veces que quieras para practicar: los intentos no la cambian. El simulacro práctico va aparte: puedes empezar por el que prefieras.</p>';
+  }
   if (tipo === 'simulacro') {
     return '<p class="sutil">Se entrega <strong>una sola vez</strong> y esa entrega es la que ve tu docente: con ella prepara el examen final. Después puedes repetirlo las veces que quieras para practicar: los intentos no la cambian.</p>';
   }
@@ -860,7 +869,7 @@ function instruccionesTeoria(ev) {
   const minutos = ev.minutos?.teoria || 45;
   const porCaso = preguntas / casos;
   app.innerHTML = `
-    ${barra({ volver: { ruta: ev.id, texto: ev.titulo }, titulo: `${ev.titulo} · Parte teórica` })}
+    ${barra({ volver: { ruta: ev.id, texto: ev.titulo }, titulo: tituloTeoria(ev) })}
     <main class="pagina pagina--angosta">
       <p class="etiqueta">Parte teórica · antes de empezar</p>
       <h1>Cómo funciona</h1>
@@ -871,7 +880,11 @@ function instruccionesTeoria(ev) {
         <li>Arriba de cada grupo de preguntas está la historia del caso. Léela con calma: las respuestas salen de ahí.</li>
         <li>Tienes <strong>${minutos} minutos</strong>. El reloj solo te avisa: no se corta nada.</li>
         <li>Puedes moverte entre casos y cambiar respuestas. Se guardan en este equipo mientras contestas.</li>
-        <li>Al final revisas todo y entregas. <strong>Solo se entrega una vez.</strong></li>
+        <li>Al final revisas todo y entregas. ${
+          tipoDe(ev) === 'teorico'
+            ? '<strong>Se entrega una sola vez y esa entrega es la que ve tu docente</strong>; después puedes repetirlo para practicar.'
+            : '<strong>Solo se entrega una vez.</strong>'
+        }</li>
       </ul>
       <button class="boton boton--primario boton--ancho" type="button" id="btn-empezar">Empezar · arranca el reloj ${icono('i-flecha')}</button>
       <p class="error" id="error-empezar" role="alert"></p>
@@ -887,7 +900,7 @@ function instruccionesTeoria(ev) {
 }
 
 async function arrancarTeoria(ev) {
-  app.innerHTML = `${barra({ volver: { ruta: ev.id, texto: ev.titulo }, titulo: `${ev.titulo} · Parte teórica` })}<main class="pagina"><p class="cargando">Cargando los casos…</p></main>`;
+  app.innerHTML = `${barra({ volver: { ruta: ev.id, texto: ev.titulo }, titulo: tituloTeoria(ev) })}<main class="pagina"><p class="cargando">Cargando los casos…</p></main>`;
   const pedido = location.hash;
   let datos;
   try {
@@ -936,7 +949,7 @@ function teoriaAbierta(ev, datos, { intento = false } = {}) {
   const recordar = () => guardar(clave, estado);
   let cerradaAviso = false;
 
-  const titulo = `${ev.titulo} · Parte teórica${intento ? ' · intento de práctica' : ''}`;
+  const titulo = `${tituloTeoria(ev)}${intento ? ' · intento de práctica' : ''}`;
   const cabeza = () => `
     ${barra({ volver: { ruta: ev.id, texto: ev.titulo }, titulo, detalle: '<span class="reloj" id="reloj"></span>' })}
     ${

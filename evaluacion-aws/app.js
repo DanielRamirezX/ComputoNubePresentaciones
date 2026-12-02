@@ -907,8 +907,11 @@ export function crearApp() {
   // ------------------------------------- el comparativo de los simulacros
 
   // Los dos simulacros del examen final, lado a lado, para promediarlos
-  // (SIMULADOR.md §6.7). Solo cuenta la primera entrega de cada uno.
-  const SIMULACROS = EVALUACIONES.filter((ev) => tipoDe(ev) === 'simulacro');
+  // (SIMULADOR.md §6.7). Solo cuenta la primera entrega de cada uno. Hay un
+  // comparativo por tipo: el de los prácticos ('simulacro', con su parte
+  // práctica) y el de los teóricos ('teorico', con su parte teórica; §6.8).
+  const PARTE_COMPARATIVO = { simulacro: 'practica', teorico: 'teoria' };
+  const tipoComparativo = (query) => (Object.hasOwn(PARTE_COMPARATIVO, query.tipo ?? '') ? query.tipo : 'simulacro');
 
   /** Lo que tardó una entrega, en minutos enteros (al menos 1), como lo muestra el panel. */
   const minutosEntrega = (e) => {
@@ -917,13 +920,15 @@ export function crearApp() {
   };
 
   /** La tabla del comparativo: las evaluaciones, cada alumno con sus entregas y el resumen. */
-  function comparativoSimulacros(grupo) {
+  function comparativoSimulacros(grupo, tipo = 'simulacro') {
+    const parte = PARTE_COMPARATIVO[tipo];
+    const SIMULACROS = EVALUACIONES.filter((ev) => tipoDe(ev) === tipo && tieneParte(ev, parte));
     const evaluaciones = SIMULACROS.map((ev) => ({
       id: ev.id,
       titulo: ev.titulo,
-      minutos: minutosPractica(ev),
-      abierta: almacen.config(ev.id).practica.abierta,
-      disponible: disponible(ev, 'practica')
+      minutos: parte === 'teoria' ? minutosTeoria(ev) : minutosPractica(ev),
+      abierta: almacen.config(ev.id)[parte].abierta,
+      disponible: disponible(ev, parte)
     }));
     const alumnos = almacen
       .alumnos(grupo)
@@ -931,19 +936,22 @@ export function crearApp() {
       .map((a) => {
         const entregas = {};
         for (const ev of SIMULACROS) {
-          const e = almacen.entregaDe(a, ev.id, 'practica');
+          const e = almacen.entregaDe(a, ev.id, parte);
           const tareas = (Array.isArray(e?.tareas) ? e.tareas : []).filter((t) => !t.bono);
-          entregas[ev.id] = e
-            ? {
-                porcentaje: pct(e.obtenidos, e.total),
-                obtenidos: e.obtenidos,
-                total: e.total,
-                minutos: minutosEntrega(e),
-                fin: e.fin ?? null,
-                tareasCompletas: tareas.filter((t) => t.puntos > 0 && t.obtenidos >= t.puntos).length,
-                tareasTotal: tareas.length
-              }
-            : null;
+          entregas[ev.id] = !e
+            ? null
+            : parte === 'teoria'
+              ? // En la teórica, `obtenidos` y `total` son aciertos y preguntas.
+                { porcentaje: pct(e.aciertos, e.total), obtenidos: e.aciertos, total: e.total, minutos: minutosEntrega(e), fin: e.fin ?? null }
+              : {
+                  porcentaje: pct(e.obtenidos, e.total),
+                  obtenidos: e.obtenidos,
+                  total: e.total,
+                  minutos: minutosEntrega(e),
+                  fin: e.fin ?? null,
+                  tareasCompletas: tareas.filter((t) => t.puntos > 0 && t.obtenidos >= t.puntos).length,
+                  tareasTotal: tareas.length
+                };
         }
         const porcentajes = SIMULACROS.map((ev) => entregas[ev.id]?.porcentaje);
         const completo = porcentajes.length > 0 && porcentajes.every((p) => typeof p === 'number');
@@ -956,13 +964,13 @@ export function crearApp() {
           promedio: completo ? Math.round((porcentajes.reduce((x, y) => x + y, 0) / porcentajes.length) * 10) / 10 : null
         };
       });
-    return { evaluaciones, alumnos, resumen: resumirSimulacros(evaluaciones, alumnos) };
+    return { tipo, parte, evaluaciones, alumnos, resumen: resumirSimulacros(evaluaciones, alumnos) };
   }
 
   app.get(
     '/api/docente/simulacros',
     soloDocente((req, res, { query }) => {
-      enviarJson(res, 200, { generado: new Date().toISOString(), ...comparativoSimulacros(grupoPedido(query)) });
+      enviarJson(res, 200, { generado: new Date().toISOString(), ...comparativoSimulacros(grupoPedido(query), tipoComparativo(query)) });
     })
   );
 
@@ -970,7 +978,8 @@ export function crearApp() {
     '/api/docente/simulacros.csv',
     soloDocente((req, res, { query }) => {
       const grupo = grupoPedido(query);
-      const { evaluaciones, alumnos } = comparativoSimulacros(grupo);
+      const tipo = tipoComparativo(query);
+      const { evaluaciones, alumnos } = comparativoSimulacros(grupo, tipo);
       const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const encabezado = ['nombre', 'matricula', 'grupo', ...evaluaciones.flatMap((ev) => [`${ev.id}_porcentaje`, `${ev.id}_minutos`]), 'promedio'];
       const filas = alumnos.map((a) => [
@@ -981,7 +990,7 @@ export function crearApp() {
         a.promedio ?? ''
       ]);
       const csv = [encabezado, ...filas].map((fila) => fila.map(celda).join(',')).join('\n');
-      const nombre = `simulacros-final-${(grupo || 'todos').replace(/[^\w-]+/g, '-').toLowerCase()}.csv`;
+      const nombre = `simulacros-${tipo === 'teorico' ? 'teoricos' : 'final'}-${(grupo || 'todos').replace(/[^\w-]+/g, '-').toLowerCase()}.csv`;
       // El BOM hace que Excel abra los acentos bien.
       enviarDescarga(res, nombre, 'text/csv; charset=utf-8', String.fromCharCode(0xfeff) + csv);
     })

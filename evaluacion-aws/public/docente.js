@@ -25,12 +25,16 @@ const NOMBRE_PARTE = { teoria: 'Parte teórica', practica: 'Parte práctica' };
 const RESUMEN = 'simulador';
 const TIPOS = [
   ['simulacro', 'Simulacros del examen final'],
+  ['teorico', 'Simulacros teóricos del examen final'],
   ['laboratorio', 'Laboratorios de sesión'],
   ['practica', 'Prácticas integradoras'],
   ['final', 'Examen final'],
   ['evaluacion', 'Evaluaciones de octubre']
 ];
 const tipoDe = (ev) => (TIPOS.some(([t]) => t === ev?.tipo) ? ev.tipo : 'evaluacion');
+// Los dos tipos de simulacro del examen final (práctico y teórico): van primero
+// en el selector y cada uno tiene su comparativo «lado a lado».
+const DE_SIMULACRO = ['simulacro', 'teorico'];
 /** Un laboratorio de sesión o una práctica solo tiene la parte práctica: se le dice «laboratorio». */
 const soloLab = (ev) => tipoDe(ev) !== 'evaluacion' && !ev.partes.includes('teoria');
 const nombreParte = (ev, p) => (p === 'practica' && soloLab(ev) ? 'Laboratorio' : NOMBRE_PARTE[p]);
@@ -126,9 +130,9 @@ async function entrar(valor) {
       .join('')}</optgroup>`;
   };
   $('evaluacion').innerHTML =
-    TIPOS.filter(([tipo]) => tipo === 'simulacro').map(grupoDe).join('') +
+    TIPOS.filter(([tipo]) => DE_SIMULACRO.includes(tipo)).map(grupoDe).join('') +
     `<optgroup label="Simulador AWS"><option value="${RESUMEN}">Resumen del simulador (todos los laboratorios)</option></optgroup>` +
-    TIPOS.filter(([tipo]) => tipo !== 'simulacro').map(grupoDe).join('');
+    TIPOS.filter(([tipo]) => !DE_SIMULACRO.includes(tipo)).map(grupoDe).join('');
   $('evaluacion').value = evId;
   $('aviso-clave').hidden = !info.claveInsegura;
   $('pantalla-clave').hidden = true;
@@ -313,6 +317,8 @@ function pintarControl() {
     ${
       tipoDe(ev) === 'laboratorio'
         ? '<p class="control__nota">Laboratorio de sesión: arranca abierto para que cada alumno elija hacerlo aquí o en DataCamp. Aquí ves solo a quienes lo hacen en el simulador.</p>'
+        : tipoDe(ev) === 'teorico'
+          ? `<p class="control__nota"><strong>Ensayo de la parte teórica del examen final</strong>: ${ev.preguntas ?? 40} preguntas de opción múltiple en ${ev.minutosTeoria ?? 50} minutos. Va aparte de los simulacros prácticos: ábrelos al mismo tiempo y cada alumno decide por cuál empieza. Cuenta la primera entrega; después puede repetirlo para practicar.</p>`
         : tipoDe(ev) === 'simulacro'
           ? `<p class="control__nota"><strong>Ensayo del examen final</strong>, sin pistas «¿Dónde se hace?». El asistente solo guía: explica qué pide la tarea y el concepto, no dice cómo se hace. «Revisar mi avance» da un diagnóstico sin receta ni enlaces de repaso; ${
               ev.retro === 'completa'
@@ -554,8 +560,10 @@ $('vista-simulador').addEventListener('click', (e) => {
 // todavía no tiene la ruta (404), la sección se esconde sin romper el panel.
 
 function esSimulacro(id) {
-  return tipoDe(evaluaciones.find((e) => e.id === id)) === 'simulacro';
+  return DE_SIMULACRO.includes(tipoDe(evaluaciones.find((e) => e.id === id)));
 }
+/** De qué comparativo es esa evaluación: 'simulacro' (prácticos) o 'teorico'. */
+const tipoComparativo = (id) => (tipoDe(evaluaciones.find((e) => e.id === id)) === 'teorico' ? 'teorico' : 'simulacro');
 
 /** Pide y pinta el comparativo. Nunca lanza: si falla la conexión, se queda lo último que se pintó. */
 async function cargarComparativo(pedida, grupo) {
@@ -565,7 +573,7 @@ async function cargarComparativo(pedida, grupo) {
     return;
   }
   try {
-    const c = await llamar(`api/docente/simulacros?grupo=${grupo}`);
+    const c = await llamar(`api/docente/simulacros?tipo=${tipoComparativo(pedida)}&grupo=${grupo}`);
     if (pedida !== evId) return;
     if (!Array.isArray(c.evaluaciones) || !Array.isArray(c.alumnos)) throw Object.assign(new Error('Sin comparativo'), { estado: 404 });
     pintarComparativo(c);
@@ -585,6 +593,10 @@ const numero = (x) => typeof x === 'number' && Number.isFinite(x);
 const puntosConSigno = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${decimal(Math.abs(d))}`;
 
 function pintarComparativo(c) {
+  // Un servidor viejo no dice la parte: entonces son los prácticos.
+  const teorico = c.parte === 'teoria';
+  const delFinal = teorico ? 'de la parte teórica del examen final' : 'del examen final';
+  $('titulo-comparativo').firstChild.textContent = teorico ? 'Los dos simulacros teóricos, lado a lado ' : 'Los dos simulacros, lado a lado ';
   const evs = c.evaluaciones;
   const alumnos = [...c.alumnos].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
   const r = c.resumen ?? {};
@@ -623,7 +635,7 @@ function pintarComparativo(c) {
   const ultimo = evs[evs.length - 1];
   const ambos = () => {
     if (!r.conTodos) {
-      return `<p class="sutil">Aparece en cuanto alguien entregue ${evs.length === 2 ? 'los dos simulacros' : evs.length > 2 ? `los ${evs.length} simulacros` : 'el simulacro'}. El promedio de los dos es la referencia para fijar la dificultad del examen final.</p>`;
+      return `<p class="sutil">Aparece en cuanto alguien entregue ${evs.length === 2 ? 'los dos simulacros' : evs.length > 2 ? `los ${evs.length} simulacros` : 'el simulacro'}. El promedio de los dos es la referencia para fijar la dificultad ${delFinal}.</p>`;
     }
     const d = r.diferencia;
     const lectura =
@@ -635,13 +647,17 @@ function pintarComparativo(c) {
     return `<p class="comparativo__grande"><b>${numero(r.promedioCombinado) ? porciento(r.promedioCombinado) : '—'}</b><span>promedio de los dos · ${r.conTodos} alumno${r.conTodos === 1 ? '' : 's'}</span></p>
       ${numero(d) && evs.length > 1 ? `<p class="comparativo__diferencia"><span>Diferencia</span> <b>${puntosConSigno(d)}</b> <small>${escapar(ultimo.titulo)} menos ${escapar(primero.titulo)}</small></p>` : ''}
       ${lectura ? `<p>${lectura}</p>` : ''}
-      <p class="comparativo__clave">El promedio de los dos es la referencia para fijar la dificultad del examen final.</p>`;
+      <p class="comparativo__clave">El promedio de los dos es la referencia para fijar la dificultad ${delFinal}.</p>`;
   };
 
   const celdaPct = (e) =>
     e && numero(e.porcentaje)
       ? `<span class="estado-celda ${e.porcentaje < APROBATORIO ? 'estado-celda--debil' : 'estado-celda--entregada'}">${porciento(e.porcentaje)}</span>${
-          numero(e.tareasTotal) && e.tareasTotal ? ` <small class="sutil">${e.tareasCompletas ?? 0} de ${e.tareasTotal} tareas</small>` : ''
+          numero(e.tareasTotal) && e.tareasTotal
+            ? ` <small class="sutil">${e.tareasCompletas ?? 0} de ${e.tareasTotal} tareas</small>`
+            : teorico && numero(e.obtenidos) && numero(e.total)
+              ? ` <small class="sutil">${e.obtenidos} de ${e.total} aciertos</small>`
+              : ''
         }`
       : '<span class="sutil">—</span>';
   const celdaMin = (e, ev) =>
@@ -698,7 +714,7 @@ function pintarComparativo(c) {
 }
 
 $('btn-csv-simulacros').addEventListener('click', () => {
-  window.open(`api/docente/simulacros.csv?grupo=${encodeURIComponent($('grupo').value)}&clave=${encodeURIComponent(clave)}`, '_blank');
+  window.open(`api/docente/simulacros.csv?tipo=${tipoComparativo(evId)}&grupo=${encodeURIComponent($('grupo').value)}&clave=${encodeURIComponent(clave)}`, '_blank');
 });
 
 /* ---------------------------------------------------------- estadísticas */

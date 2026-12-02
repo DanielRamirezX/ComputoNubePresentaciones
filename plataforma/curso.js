@@ -84,16 +84,31 @@ export const CURSO = {
         },
         {
           titulo: 'Simulacro final 1',
-          etiqueta: 'Ensayo del examen final',
+          etiqueta: 'Ensayo del examen final · práctico',
           resumen: 'Agroservicios El Surco lleva su portal a AWS: armas el caso completo en 60 minutos, sin pistas, con un asistente que te orienta sin darte la respuesta y el diagrama de lo que vas montando; tu docente lo abre en clase.',
           ruta: '#/simulacro-final-1',
           seccion: 'Simulador AWS'
         },
         {
+          // Los teóricos van aparte de los prácticos: el alumno decide por cuál empieza.
+          titulo: 'Simulacro teórico 1',
+          etiqueta: 'Ensayo del examen final · teórico',
+          resumen: 'La parte teórica del ensayo: 8 casos de negocio con 40 preguntas de opción múltiple, como en el examen AWS Cloud Practitioner, en 50 minutos. Va aparte del práctico: empieza por el que prefieras; tu docente lo abre en clase.',
+          ruta: '#/simulacro-teorico-1',
+          seccion: 'Simulador AWS'
+        },
+        {
           titulo: 'Simulacro final 2',
-          etiqueta: 'Ensayo del examen final',
+          etiqueta: 'Ensayo del examen final · práctico',
           resumen: 'La cooperativa Marea Alta termina su mudanza a AWS: otro caso completo en 60 minutos, sin pistas, con un asistente que te orienta sin darte la respuesta y el diagrama de lo que vas montando; tu docente lo abre en clase.',
           ruta: '#/simulacro-final-2',
+          seccion: 'Simulador AWS'
+        },
+        {
+          titulo: 'Simulacro teórico 2',
+          etiqueta: 'Ensayo del examen final · teórico',
+          resumen: 'Segundo ensayo de la parte teórica, con casos y preguntas distintos: 40 preguntas de opción múltiple en 50 minutos. Va aparte del práctico: empieza por el que prefieras; tu docente lo abre en clase.',
+          ruta: '#/simulacro-teorico-2',
           seccion: 'Simulador AWS'
         },
         {

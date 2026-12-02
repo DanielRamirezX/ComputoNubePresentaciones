@@ -375,6 +375,15 @@ await (async () => {
       r.estado === 200 && r.json?.evaluaciones?.map((e) => e.id).join() === simulacros.map((e) => e.id).join() && r.json?.alumnos?.some((a) => a.id === alumno.id && a.promedio === null) && r.json?.resumen?.porEvaluacion,
       `api/docente/simulacros respondió ${r.estado} ${r.json?.error ?? ''}`
     );
+    // El de los simulacros teóricos: mismas rutas con ?tipo=teorico.
+    const teoricos = EVALUACIONES.filter((e) => tipoDe(e) === 'teorico');
+    r = await pedir('GET', '/api/docente/simulacros?tipo=teorico&grupo=PRUEBA', undefined, docente);
+    exigir(
+      r.estado === 200 && r.json?.parte === 'teoria' && r.json?.evaluaciones?.map((e) => e.id).join() === teoricos.map((e) => e.id).join() && Array.isArray(r.json?.alumnos) && r.json?.resumen?.porEvaluacion,
+      `api/docente/simulacros?tipo=teorico respondió ${r.estado} ${r.json?.error ?? ''}`
+    );
+    r = await pedir('GET', '/api/docente/simulacros.csv?tipo=teorico&grupo=PRUEBA', undefined, docente);
+    exigir(r.estado === 200 && teoricos.every((e) => r.crudo.includes(`${e.id}_porcentaje`)), `api/docente/simulacros.csv?tipo=teorico respondió ${r.estado}`);
     r = await pedir('GET', '/api/docente/simulacros', undefined, {});
     exigir(r.estado === 401, `api/docente/simulacros sin clave respondió ${r.estado} (debía ser 401)`);
     r = await pedir('GET', '/api/docente/simulacros.csv?grupo=PRUEBA', undefined, docente);
@@ -397,6 +406,8 @@ console.log('\n=========== EVALUACIONES');
 for (const ev of EVALUACIONES) {
   if (!Object.hasOwn(TIPOS, ev.tipo ?? '')) falla(`${ev.id}: su tipo «${ev.tipo}» no existe (${Object.keys(TIPOS).join(', ')})`);
   if (tipoDe(ev) === 'simulacro' && (ev.teoria || !ev.lab)) falla(`${ev.id}: un simulacro del examen final es solo parte práctica (teoria: null y un lab)`);
+  if (tipoDe(ev) === 'teorico' && (ev.lab || !ev.teoria)) falla(`${ev.id}: un simulacro teórico es solo parte teórica (lab: null y un banco en teoria)`);
+  if (tipoDe(ev) === 'final' && ev.teoria) falla(`${ev.id}: la teórica del examen final se aplica fuera de la plataforma (teoria debe ser null)`);
   const partes = [];
   if (ev.teoria) partes.push(`teórica ${TEORIA.has(ev.teoria) ? 'lista' : 'EN PREPARACIÓN'}`);
   if (ev.lab) partes.push(`práctica ${RUBRICAS.has(ev.lab) && LABS.has(ev.lab) ? 'lista' : 'EN PREPARACIÓN'}`);

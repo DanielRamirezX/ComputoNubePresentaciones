@@ -21,7 +21,12 @@
 //                   diagrama, «Revisar mi avance» y el asistente como guía (no
 //                   da respuestas). Cuenta la primera entrega; después se
 //                   pueden repetir. Ver SIMULADOR.md §6.7.
-//   'final'       — el examen final: teórica y práctica, una sola entrega.
+//   'teorico'     — los simulacros teóricos del examen final (1 de diciembre
+//                   de 2026): solo teórica, 40 preguntas en 50 min. Son
+//                   evaluaciones aparte de los simulacros prácticos: el alumno
+//                   decide por cuál empieza. Ver SIMULADOR.md §6.8.
+//   'final'       — el examen final. En la plataforma solo vive su parte
+//                   práctica: la teórica la aplica el docente por su cuenta.
 
 /**
  * Lo que cambia según el tipo. `minutos` y `tareas` (requeridas, sin contar el
@@ -33,6 +38,7 @@ export const TIPOS = {
   laboratorio: { nombre: 'Laboratorio de sesión', plural: 'Laboratorios de sesión', minutos: 55, tareas: [4, 7] },
   practica: { nombre: 'Práctica integradora', plural: 'Prácticas integradoras', minutos: 100, tareas: [5, 9] },
   simulacro: { nombre: 'Simulacro del examen final', plural: 'Simulacros del examen final', minutos: 60, tareas: [4, 8] },
+  teorico: { nombre: 'Simulacro teórico del examen final', plural: 'Simulacros teóricos del examen final', minutosTeoria: 50 },
   final: { nombre: 'Examen final', plural: 'Examen final', minutos: 60, tareas: [5, 8], minutosTeoria: 50 }
 };
 
@@ -82,6 +88,25 @@ const SIMULACRO = {
   abierta: {},
   asistente: true,
   preguntasAsistente: 10,
+  fecha: null,
+  fechaTexto: 'Antes del examen final'
+};
+
+// Los simulacros teóricos del examen final: el docente los pidió (1 de
+// diciembre de 2026) como evaluaciones aparte de los prácticos, para que cada
+// alumno decida si empieza por el práctico o por el teórico. Mismo formato que
+// tendría la teórica del final: 8 casos con 5 preguntas, 40 en 50 minutos.
+const TEORICO = {
+  tipo: 'teorico',
+  lab: null,
+  pesos: { teoria: 100 },
+  retro: 'completa',
+  autorrevision: false,
+  // Cuenta la primera entrega; después puede repetirlo para practicar.
+  reintentos: true,
+  // Cerrado hasta que el docente lo abre en clase.
+  abierta: {},
+  asistente: false,
   fecha: null,
   fechaTexto: 'Antes del examen final'
 };
@@ -268,19 +293,43 @@ export const EVALUACIONES = [
     lab: 'simulacro-final-2'
   },
 
+  // ------------------------------- simulacros teóricos del examen final
+  // Solo parte teórica, cada uno con su banco (src/teoria/simulacro-teorico-N.js).
+  // Como los prácticos, el 1 es algo difícil (casos que piden combinar datos y
+  // distractores cercanos) y el 2 es fácil (preguntas directas): el resumen que
+  // ve el alumno no dice cuál es cuál.
+
+  {
+    ...TEORICO,
+    id: 'simulacro-teorico-1',
+    titulo: 'Simulacro teórico 1',
+    resumen: 'Ensayo de la parte teórica del examen final: 8 casos de negocio con 40 preguntas de opción múltiple, al estilo del examen AWS Cloud Practitioner, en 50 minutos.',
+    teoria: 'simulacro-teorico-1'
+  },
+  {
+    ...TEORICO,
+    id: 'simulacro-teorico-2',
+    titulo: 'Simulacro teórico 2',
+    resumen: 'Segundo ensayo de la parte teórica del examen final, con casos y preguntas distintos: 40 preguntas de opción múltiple en 50 minutos.',
+    teoria: 'simulacro-teorico-2'
+  },
+
   // ------------------------------------------------------------ examen final
+  // Solo la parte práctica: el docente decidió (1 de diciembre de 2026) aplicar
+  // la teórica del final por su cuenta, fuera de la plataforma (como en el
+  // bimestral). El banco src/teoria/final.js se conserva en el repositorio,
+  // pero ninguna evaluación lo usa: el servidor no lo sirve.
 
   {
     id: 'final',
     tipo: 'final',
-    titulo: 'Examen final',
+    titulo: 'Examen final · parte práctica',
     fecha: null,
     fechaTexto: 'Al cierre del curso',
-    resumen: 'Ocho casos de negocio con todo el temario del CLF-C02 y un caso práctico nuevo en el simulador.',
-    teoria: 'final',
+    resumen: 'La parte práctica del examen final: un caso nuevo en el simulador, en 60 minutos. La teórica la aplica tu docente por su cuenta.',
+    teoria: null,
     lab: 'final',
-    // El docente puede ajustar el peso de cada parte aquí.
-    pesos: { teoria: 50, practica: 50 },
+    pesos: { practica: 100 },
     // Solo la calificación al entregar: así nadie comparte las respuestas con
     // quien todavía no presenta. El docente la cambia a «completa» al final.
     retro: 'calificacion',

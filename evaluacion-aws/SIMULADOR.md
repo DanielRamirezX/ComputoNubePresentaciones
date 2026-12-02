@@ -498,7 +498,8 @@ pública y `src/rubricas/<id>.js` para la rúbrica. Cada uno se registra en
 | `laboratorio` | `lab-s5`, `lab-s6`, `lab-s7` | **sí**, solo práctica | ≤ 55 | 4 a 7 (+ bono) | se entrega como evidencia; después, «Intentar de nuevo» |
 | `practica` | `practica-1` … `practica-5` | no: el docente la abre en clase | ≤ 100 | 5 a 9 (+ bono) | una entrega y luego reintentos; pistas generales; asistente opcional (10 preguntas) |
 | `simulacro` | `simulacro-final-1` (algo difícil), `simulacro-final-2` (fácil) | no: el docente lo abre en clase | ≤ 60, solo práctica | 4 a 8 (+ bono) | cuenta la primera entrega y luego reintentos; **sin pistas**, diagrama obligatorio, «Revisar mi avance» con retro de diagnóstico, `COMO` solo al entregar, asistente en modo guía (10 preguntas); ver §6.7 |
-| `final` | `final` | no | teórica 50, práctica ≤ 60 | 5 a 8 (+ bono) | una entrega, sin reintentos, sin pistas, sin «Revisar mi avance» por omisión |
+| `teorico` | `simulacro-teorico-1` (algo difícil), `simulacro-teorico-2` (fácil) | no: el docente lo abre en clase | 50, solo teórica (8 casos × 5 preguntas) | — | cuenta la primera entrega y luego reintentos; van aparte de los prácticos (§6.8) |
+| `final` | `final` | no | práctica ≤ 60 (la teórica se aplica fuera de la plataforma) | 5 a 8 (+ bono) | una entrega, sin reintentos, sin pistas, sin «Revisar mi avance» por omisión |
 
 ### 6.1 El apartado «Simulador AWS» (ruta `#/simulador` de evaluacion-aws)
 
@@ -608,12 +609,17 @@ tareas. Los datos cambian por alumno.
 | 12 | `practica-4` | **La cadena de cafeterías ordena cuentas y factura**: gobierno y costos | Organizations (OU Producción/Pruebas, SCP que niega regiones o servicios), Budgets con alertas, etiquetas de asignación de costos activadas, Cost Explorer por etiqueta, Pricing Calculator (On-Demand contra Savings Plans), atender Trusted Advisor (EIP suelta, snapshot público, MFA de la raíz, SSH abierto), right-sizing (cambiar el tipo), elegir plan de soporte, revisión Well-Architected | Control Tower, Billing Conductor, Compute Optimizer, License Manager, Service Catalog, Marketplace, re:Post, IQ, Partner Network, Professional Services, TAM, Health Dashboard, Personal Health |
 | 13 | `practica-5` | **La universidad migra a la nube** (ensayo del final, 60 min y sin pistas paso a paso) | integra todo: red, cómputo escalable, base administrada, EFS compartido, S3 con ciclo de vida, monitoreo y alertas, respaldo (snapshots), presupuesto y la IAM mínima | migración (las 7R, CAF, DMS y SCT, Application Migration Service, Migration Hub, familia Snow, DataSync, Storage Gateway, Transfer Family), híbrido y borde (Direct Connect, VPN, Outposts, Local Zones, Wavelength), IA/ML (SageMaker, Rekognition, Comprehend, Polly, Lex, Transcribe, Translate, Textract, Kendra, Bedrock, Amazon Q) |
 
-El **examen final** (`final`) tiene dos partes:
+El **examen final** tiene dos partes, pero en la plataforma solo vive una
+(desde el 1 de diciembre de 2026):
 
-- **Teórica:** 8 casos de negocio con 5 preguntas cada uno, 40 preguntas en
-  50 minutos, con todo el temario y los cuatro dominios.
+- **Teórica:** la aplica el docente por su cuenta, fuera de la plataforma (como
+  la del bimestral). La evaluación `final` ya no tiene parte teórica
+  (`teoria: null`); el banco `src/teoria/final.js` (8 casos × 5 preguntas, 50
+  minutos) se conserva en el repositorio y se sigue verificando, pero ninguna
+  evaluación lo usa y el servidor no lo sirve. Para ensayarla están los
+  simulacros teóricos (§6.8).
 - **Práctica:** un caso integrador nuevo de 60 minutos, distinto a los cinco
-  anteriores.
+  anteriores (`final`, «Examen final · parte práctica»).
 
 ### 6.5 El avance en un archivo (10 de noviembre de 2026)
 
@@ -1095,6 +1101,53 @@ rúbrica falsos que rompen cada regla y exige que se reporten todas, y uno bien
 hecho que no debe dar nada. `src/verificar.js` revisa además que un simulacro
 sea solo práctica y prueba `api/docente/simulacros` y su CSV en la prueba de
 humo del servidor.
+
+### 6.8 Los simulacros teóricos del examen final (1 de diciembre de 2026)
+
+**Lo que pidió el docente:** trabajar también los simulacros teóricos, pero
+como **módulos aparte** de los prácticos: cada alumno decide si empieza por el
+práctico o por el teórico. El examen final teórico se aplica aparte y **no va
+en la plataforma**.
+
+**El tipo `teorico`** (`src/evaluaciones.js`, base `TEORICO`):
+
+| id | banco | dificultad |
+|---|---|---|
+| `simulacro-teorico-1` | `src/teoria/simulacro-teorico-1.js` | algo difícil: casos que piden combinar datos y distractores cercanos |
+| `simulacro-teorico-2` | `src/teoria/simulacro-teorico-2.js` | fácil: una pregunta, un concepto, con su palabra clave en el caso |
+
+- `TIPOS.teorico = { nombre: 'Simulacro teórico del examen final', plural:
+  'Simulacros teóricos del examen final', minutosTeoria: 50 }`.
+- Arranque: `lab: null`, `pesos: { teoria: 100 }`, `retro: 'completa'`,
+  `reintentos: true` (cuenta la primera entrega; después se repite para
+  practicar), `abierta: {}` (cerrado hasta que el docente lo abre), `fecha:
+  null`, `fechaTexto: 'Antes del examen final'`. No tienen laboratorio, así que
+  no llevan asistente, diagrama ni «Revisar mi avance».
+- **Formato:** el que tendría la teórica del final: 8 casos de negocio con 5
+  preguntas cada uno, 40 preguntas en 50 minutos, los cuatro dominios del
+  CLF-C02 con su reparto (`REGLAS.porTema`) y todo el temario de las 13
+  sesiones. Cada pregunta dice en qué lámina de la Ruta se repasa.
+- **No repiten el banco del final:** `verificar-teoria.js` falla si un texto de
+  pregunta o el nombre de una empresa aparece en dos bancos, y el banco `final`
+  sigue registrado en `TEORIA` justo para eso.
+- **Aparte de los prácticos:** son evaluaciones propias, con su tarjeta en la
+  plataforma (junto a la de su simulacro práctico) y su grupo «Simulacros
+  teóricos del examen final» en el inicio del alumno, después del de los
+  prácticos. No hay calificación combinada con el práctico. «Volver» regresa a
+  «Mis evaluaciones» (no son del simulador).
+- **Para promediar:** el comparativo del panel tiene una versión por tipo.
+  `GET api/docente/simulacros?tipo=teorico&grupo=G` (y `simulacros.csv` con el
+  mismo `tipo`) responde con la misma forma que el de los prácticos, más `tipo`
+  y `parte: 'teoria'`; en cada entrega, `obtenidos` y `total` son aciertos y
+  preguntas, y no hay `tareasCompletas`. Sin `tipo` (o con `tipo=simulacro`)
+  responde el de los prácticos, como antes. Al elegir un simulacro teórico, el
+  panel muestra «Los dos simulacros teóricos, lado a lado».
+
+**Verificación:** `verificar-teoria.js` exige a los bancos de tipo `teorico` lo
+mismo que al del final (deben exportar `REGLAS` con 8 casos × 5 preguntas y 50
+minutos); `src/verificar.js` falla si un `teorico` trae laboratorio o le falta
+banco, o si `final` vuelve a traer `teoria`, y prueba el comparativo teórico en
+la prueba de humo.
 
 ## 7. Verificación
 
