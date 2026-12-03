@@ -1,16 +1,21 @@
 // Simulacro final 2 · ensayo del examen final, fácil (60 minutos).
 // «Marea Alta recibe los pedidos de Cuaresma»: una cooperativa pesquera de
 // Ensenada termina la mudanza que dejó a medias su técnico: la red, el
-// balanceador, los grupos de seguridad, el rol, el DB subnet group y el tema ya
-// existen. El alumno corrige el grupo de los servidores, lanza los servidores
-// con su plantilla y su grupo de Auto Scaling, crea la base Multi-AZ privada,
-// el bucket de facturas, la alarma y el presupuesto. Sin pistas; cada tarea
-// nombra el servicio y la opción, no los pasos. Ver
-// diseno/spec-simulacro-final-2.md y SIMULADOR.md §6.7.
+// balanceador, los grupos de seguridad, el rol, la launch template, el DB
+// subnet group y el tema ya existen. El alumno corrige el grupo de los
+// servidores, los lanza con un grupo de Auto Scaling (con la plantilla que ya
+// está), crea la base Multi-AZ privada, el bucket de facturas, la alarma y el
+// presupuesto. Sin pistas; cada tarea nombra el servicio y la opción, no los
+// pasos. Ver SIMULADOR.md §6.7.
+//
+// Ajuste del 1 de diciembre de 2026, con el ritmo real del grupo en el
+// simulacro 1 (unos 7.5 minutos por formulario): la plantilla ya viene hecha y
+// la base ya no pide días de respaldo, para que el alumno promedio termine en
+// la hora (SIMULADOR.md §6.7, «Lo que se midió en el simulacro 1»).
 //
 // Datos distintos por alumno: la red sale de su octeto, el bucket lleva su
-// sufijo y la retención, el umbral, el monto, el porcentaje y el objetivo del
-// bono cambian con su octeto (otra combinación que en el simulacro 1).
+// sufijo y el umbral, el monto, el porcentaje y el objetivo del bono cambian
+// con su octeto (otra combinación que en el simulacro 1).
 
 import {
   anotar,
@@ -20,6 +25,7 @@ import {
   crearGrupoDestino,
   crearGrupoSeguridad,
   crearGrupoSubredesRds,
+  crearPlantillaLanzamiento,
   crearRol,
   crearSuscripcion,
   crearTema,
@@ -27,7 +33,7 @@ import {
   cuentaNueva,
   reloj
 } from '../consola/modelo.js';
-import { bloque, c, vinetas } from './util.js';
+import { c, vinetas } from './util.js';
 
 /** El script de la página de pedidos: cada servidor dice en qué zona vive. */
 const scriptMarea = (sufijo) =>
@@ -62,14 +68,14 @@ export function datosLab(d) {
     politica: 'AmazonS3ReadOnlyAccess',
     tema: 'alertas-marea',
     correoSistemas: 'sistemas@mareaalta.mx',
-    // Lo que arma el alumno (nombres sugeridos: no se califican)
+    // La plantilla de los servidores, lista y sin usar (con su script)
     plantilla: 'pedidos-plantilla',
+    textoPagina: `muelle ${d.sufijo}`,
+    userData: scriptMarea(d.sufijo),
+    // Lo que arma el alumno (nombres sugeridos: no se califican)
     asg: 'pedidos-asg',
     db: 'inventario-marea',
     presupuesto: 'marea-mensual',
-    textoPagina: `muelle ${d.sufijo}`,
-    userData: scriptMarea(d.sufijo),
-    retencion: [10, 14, 21, 28][w],
     // Las facturas (el único nombre que escribe el alumno y se califica)
     bucket: `marea-facturas-${d.sufijo}`,
     // La vigilancia
@@ -92,9 +98,9 @@ export const LAB = {
   etiquetasDatos: { vpcCidr: ['Rango de marea-vpc', 'Ya existe: no crees otra.'] },
   historia: `
     <p><strong>Marea Alta</strong> es una cooperativa pesquera de <strong>Ensenada, Baja California</strong>. Cada madrugada descarga en el muelle sierra, curvina, almeja y camarón, y unos 150 restaurantes de Tijuana, Mexicali y el Valle de Guadalupe apartan en su página la pesca del día. En <strong>Cuaresma</strong> los pedidos se multiplican por cuatro y la página, que vive en una computadora de la oficina, se cae cada viernes. El inventario está en una hoja de cálculo compartida que ya se sobrescribió dos veces.</p>
-    <p>El técnico de la cooperativa empezó la mudanza a <strong>AWS</strong> y se fue de vacaciones. Dejó la red <code>marea-vpc</code> (dos subredes públicas y dos privadas en <code>us-east-1a</code> y <code>us-east-1b</code>); el balanceador <code>pedidos-alb</code> con su grupo de destino <code>pedidos-tg</code>, todavía sin servidores; los grupos de seguridad <code>marea-alb-sg</code>, <code>marea-web-sg</code> y <code>marea-db-sg</code>; el rol <code>marea-ec2-rol</code>; el DB subnet group <code>marea-db-subnets</code>, y el tema de SNS <code>alertas-marea</code> con el correo de sistemas confirmado. Te toca <strong>terminar</strong> la mudanza: usa lo que dejó (no hace falta otra red) y corrige lo que haga falta, sin borrarlo.</p>
+    <p>El técnico de la cooperativa empezó la mudanza a <strong>AWS</strong> y se fue de vacaciones. Dejó la red <code>marea-vpc</code> (dos subredes públicas y dos privadas en <code>us-east-1a</code> y <code>us-east-1b</code>); el balanceador <code>pedidos-alb</code> con su grupo de destino <code>pedidos-tg</code>, todavía sin servidores; los grupos de seguridad <code>marea-alb-sg</code>, <code>marea-web-sg</code> y <code>marea-db-sg</code>; el rol <code>marea-ec2-rol</code>; la launch template <code>pedidos-plantilla</code>, lista para lanzar los servidores de la página; el DB subnet group <code>marea-db-subnets</code>, y el tema de SNS <code>alertas-marea</code> con el correo de sistemas confirmado. Te toca <strong>terminar</strong> la mudanza: usa lo que dejó (no hace falta otra red) y corrige lo que haga falta, sin borrarlo.</p>
     <p>Es un <strong>simulacro del examen final</strong>: 60 minutos y <strong>sin pistas</strong>. Cada tarea dice qué servicio y qué opción usar; los pasos los decides tú. Puedes usar «Revisar mi avance» (te dice qué ve en tu cuenta y por qué todavía no cumple, no cómo se hace), el diagrama «Arquitectura» y el asistente, que te orienta sin darte la respuesta. Cómo se resolvía cada punto lo ves al entregar.</p>
-    <p>Para planear tu hora: varios formularios traen elegida de entrada la VPC que trae toda cuenta (172.31.0.0/16), y todo lo de la cooperativa va en <code>marea-vpc</code>. Los servidores necesitan su plantilla; la alarma necesita el grupo de servidores; las puertas, la base, las facturas y el presupuesto no dependen de nada. Si llevas más de 5 minutos atorado en una tarea, pasa a otra y regresa. La base tarda unos 30 segundos y los servidores unos 20: mientras esperas, avanza con otra tarea.</p>
+    <p>Para planear tu hora: varios formularios traen elegida de entrada la VPC que trae toda cuenta (172.31.0.0/16), y todo lo de la cooperativa va en <code>marea-vpc</code>. La alarma necesita el grupo de servidores; las puertas, la base, las facturas y el presupuesto no dependen de nada. Si llevas más de 5 minutos atorado en una tarea, pasa a otra y regresa. La base tarda unos 30 segundos y los servidores unos 20: mientras esperas, avanza con otra tarea.</p>
     <p>Todo va en <strong>N. Virginia (us-east-1)</strong>. Los nombres que se sugieren no se califican; solo debe ser exacto el bucket de facturas, que lleva tu sufijo. Las cinco tareas requeridas suman 100 puntos; la sexta es un <strong>bono opcional</strong> que compensa errores, pero tu calificación nunca pasa de 100.</p>`,
 
   estadoInicial(datos) {
@@ -136,6 +142,15 @@ export const LAB = {
     // El rol de los servidores (lee la lista de precios en S3).
     crearRol(e, { nombre: x.rol, servicio: 'ec2.amazonaws.com', descripcion: 'Servidores de pedidos', politicas: [x.politica] });
 
+    // La plantilla de los servidores, lista y todavía sin usar: Amazon Linux 2023,
+    // t3.micro, marea-web-sg, el rol y el script de la página de este alumno.
+    const plantilla = crearPlantillaLanzamiento(e, {
+      nombre: x.plantilla,
+      descripcion: 'Servidor de pedidos',
+      datos: { ami: 'al2023', tipo: 't3.micro', gruposSeguridad: [sgWeb.id], userData: x.userData, perfilIam: x.rol }
+    });
+    plantilla.creadoPor = `arn:aws:iam::${e.cuenta.id}:user/tecnico-marea`; // la hizo el técnico, no el alumno
+
     // El tema de avisos con el correo de sistemas confirmado.
     const tema = crearTema(e, { nombre: x.tema, nombreMostrar: 'Sistemas Marea Alta' });
     const sub = crearSuscripcion(e, { temaArn: tema.arn, protocolo: 'email', endpoint: x.correoSistemas });
@@ -143,7 +158,7 @@ export const LAB = {
 
     avanzar(e, reloj.ahora() + 60_000); // el balanceador queda active
     e.bitacora = [];
-    anotar(e, 'Laboratorio', 'Inicio', `La cuenta empieza con ${x.vpcNombre}, ${x.grupoDb}, ${x.sgAlb}, ${x.sgWeb}, ${x.sgDb}, ${x.alb} con ${x.tg}, el rol ${x.rol} y el tema ${x.tema}.`);
+    anotar(e, 'Laboratorio', 'Inicio', `La cuenta empieza con ${x.vpcNombre}, ${x.grupoDb}, ${x.sgAlb}, ${x.sgWeb}, ${x.sgDb}, ${x.alb} con ${x.tg}, el rol ${x.rol}, la plantilla ${x.plantilla} y el tema ${x.tema}.`);
     return e;
   },
 
@@ -153,7 +168,7 @@ export const LAB = {
       {
         id: 'puertas',
         titulo: 'Cerrar lo que el técnico dejó abierto',
-        puntos: 11,
+        puntos: 12,
         html: `
           <p>Los servidores de pedidos usarán el grupo de seguridad ${c(x.sgWeb)}. El técnico lo dejó abierto «para hacer pruebas».</p>
           ${vinetas([
@@ -164,19 +179,15 @@ export const LAB = {
       {
         id: 'servidores',
         titulo: 'Los pedidos no se caen en Cuaresma',
-        puntos: 31,
+        puntos: 28,
         html: `
-          <p>El balanceador ${c(x.alb)} y su grupo de destino ${c(x.tg)} ya existen, pero todavía no tienen servidores detrás.</p>
+          <p>El balanceador ${c(x.alb)} y su grupo de destino ${c(x.tg)} ya existen, pero todavía no tienen servidores detrás. También está lista la launch template ${c(x.plantilla)}: ya trae Amazon Linux 2023, ${c('t3.micro')}, el grupo de seguridad ${c(x.sgWeb)}, el rol ${c(x.rol)} (con él los servidores leen la lista de precios del día sin llaves) y el script de la página de pedidos. Úsala como está.</p>
           ${vinetas([
-            `Una <strong>launch template</strong> con Amazon Linux 2023, ${c('t3.micro')} o ${c('t2.micro')}, el grupo de seguridad ${c(x.sgWeb)}, el rol de IAM ${c(x.rol)} (con él los servidores leen la lista de precios del día sin llaves) y este script en <em>User data</em>, tal cual:`
-          ])}
-          ${bloque(x.userData)}
-          ${vinetas([
-            `Un <strong>grupo de Auto Scaling</strong> con esa plantilla, en las <strong>dos zonas</strong> de ${c(x.vpcNombre)} (una subred por zona) y conectado al grupo de destino ${c(x.tg)}.`,
+            `Un <strong>grupo de Auto Scaling</strong> con la plantilla ${c(x.plantilla)}, en las <strong>dos zonas</strong> de ${c(x.vpcNombre)} (una subred por zona) y conectado al grupo de destino ${c(x.tg)}.`,
             'Que el grupo use las <strong>revisiones de salud del balanceador</strong> (<em>ELB health checks</em>): así, un servidor cuya página no contesta se reemplaza solo.',
             '<strong>Mínimo 2 y deseado 2</strong> servidores.'
           ])}
-          <p>Al final, la dirección (DNS) de ${c(x.alb)} abre la página y dice «${x.textoPagina}». Nombres sugeridos: ${c(x.plantilla)} y ${c(x.asg)}.</p>`
+          <p>Al final, la dirección (DNS) de ${c(x.alb)} abre la página y dice «${x.textoPagina}». Nombre sugerido para el grupo: ${c(x.asg)}.</p>`
       },
       {
         id: 'inventario',
@@ -188,13 +199,13 @@ export const LAB = {
             `Una base <strong>Amazon RDS for MySQL</strong> (identificador sugerido: ${c(x.db)}) en ${c(x.vpcNombre)}, con el DB subnet group ${c(x.grupoDb)} y el grupo de seguridad ${c(x.sgDb)}.`,
             '<strong>Sin acceso público</strong> (<em>Public access: No</em>).',
             'Despliegue <strong><em>Multi-AZ DB instance</em></strong>: una copia en espera en otra zona, por si una falla.',
-            `<strong>Cifrada</strong> y con respaldos automáticos de <strong>${x.retencion} días</strong>.`
+            'Con los datos <strong>cifrados</strong> (<em>Encryption</em>).'
           ])}`
       },
       {
         id: 'facturas',
         titulo: 'Las facturas de 5 años, a salvo',
-        puntos: 9,
+        puntos: 11,
         html: vinetas([
           `Un bucket de S3 llamado exactamente ${c(x.bucket)}, para los CFDI que el SAT pide guardar 5 años.`,
           '<strong>Todo</strong> el acceso público bloqueado (<em>Block all public access</em>).',
@@ -234,7 +245,7 @@ export const LAB = {
   // en medio, la VPC que dejó el técnico con el camino de un pedido de arriba
   // abajo (internet → balanceador → servidores → base Multi-AZ).
   // Lo que ya existe en la cuenta inicial (la red, el balanceador, el grupo de
-  // destino, el rol, el tema) es contexto: sin tarea ni `hecho`. El grupo
+  // destino, el rol, la plantilla, el tema) es contexto: sin tarea ni `hecho`. El grupo
   // heredado roto (marea-web-sg) se marca cuando ya quedó corregido, con la
   // misma condición que su punto de la rúbrica, nunca por existir.
   arquitectura(datos) {
@@ -371,14 +382,14 @@ export const LAB = {
           tarea: 'servidores', checks: ['asg', 'conectado', 'chequeo-elb'], hecho: (e) => asgs(e).length > 0, recursos: (e) => asgs(e).map((g) => g.arn ?? g.nombre) },
         { id: 'web-a', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona A', en: 'asg', col: 3.6, fila: 5.4,
           tarea: 'servidores', checks: ['sanos'], hecho: (e) => enServicio(e).length >= 1, recursos: (e) => servidoresEnZona(e, 0) },
-        { id: 'plantilla', tipo: 'plantilla', etiqueta: 'Plantilla', detalle: x.plantilla, en: 'asg', col: 5.45, fila: 5.4,
-          tarea: 'servidores', checks: ['plantilla', 'rol'], hecho: (e) => plantillas(e).length > 0, recursos: (e) => plantillasUsadas(e).map((p) => p.id) },
+        // La plantilla ya existe (contexto): el grupo de Auto Scaling la usa.
+        { id: 'plantilla', tipo: 'plantilla', etiqueta: 'Plantilla', detalle: x.plantilla, en: 'asg', col: 5.45, fila: 5.4, recursos: (e) => plantillasUsadas(e).map((p) => p.id) },
         { id: 'web-b', tipo: 'ec2', etiqueta: 'Servidor', detalle: 'zona B', en: 'asg', col: 7.3, fila: 5.4,
           tarea: 'servidores', checks: ['sanos', 'pagina'], hecho: (e) => new Set(enServicio(e).map((i) => i.az)).size >= 2, recursos: (e) => servidoresEnZona(e, 1) },
 
         // El inventario: la base principal y su copia en espera en la otra zona.
         { id: 'base', tipo: 'rds', etiqueta: 'Base del inventario', detalle: x.db, en: 'privada-a', col: 3.6, fila: 6.85,
-          tarea: 'inventario', checks: ['existe', 'privada', 'puerta', 'cifrada', 'retencion'], hecho: (e) => bases(e).length > 0, recursos: (e) => bases(e).map((b) => b.id) },
+          tarea: 'inventario', checks: ['existe', 'privada', 'puerta', 'cifrada'], hecho: (e) => bases(e).length > 0, recursos: (e) => bases(e).map((b) => b.id) },
         { id: 'espera', tipo: 'rds-espera', etiqueta: 'Copia en espera', detalle: 'Multi-AZ', en: 'privada-b', col: 7.3, fila: 6.85,
           tarea: 'inventario', checks: ['multiaz'], hecho: (e) => bases(e).some((b) => b.multiAz), recursos: (e) => bases(e).filter((b) => b.multiAz).map((b) => b.id) },
 
@@ -410,9 +421,7 @@ export const LAB = {
         { de: 'web-a', a: 'base', texto: 'MySQL solo web', recursos: (e) => [...sentido(sgsWeb(e), 'salida'), ...sentido(sgsBase(e), 'entrada')] },
         // Apoyo (punteadas): la copia, el permiso, la vigilancia y los avisos.
         { de: 'base', a: 'espera', tipo: 'apoyo', texto: 'copia' },
-        { de: 'rol', a: 'asg', tipo: 'apoyo', codo: 'vh', texto: 'lo usan todos',
-          tarea: 'servidores', checks: ['rol'],
-          hecho: (e) => enServicio(e).some((i) => i.rolIam) || ultimas(e).some((v) => v.datos?.perfilIam) },
+        { de: 'rol', a: 'asg', tipo: 'apoyo', codo: 'vh', texto: 'lo usan todos' },
         { de: 'asg', a: 'alarma', tipo: 'apoyo', texto: 'CPU' },
         { de: 'alarma', a: 'tema', tipo: 'apoyo', texto: 'avisa',
           tarea: 'vigilancia', checks: ['aviso'],

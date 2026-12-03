@@ -3,13 +3,18 @@
 //
 // Revisa la cuenta como la dejó el alumno, por RESULTADOS: ¿el grupo de los
 // servidores solo deja entrar el 80 desde el balanceador y no abre el 22?,
-// ¿hay una plantilla con Amazon Linux 2023, el rol y el script, y un grupo de
-// Auto Scaling en las dos zonas de marea-vpc, conectado a pedidos-tg, con las
-// revisiones de salud del balanceador y la página por el balanceador?, ¿la
-// base MySQL es Multi-AZ, privada, cifrada y con su retención?, ¿el bucket de
+// ¿hay un grupo de Auto Scaling (con la plantilla que ya está en la cuenta) en
+// las dos zonas de marea-vpc, conectado a pedidos-tg, con las revisiones de
+// salud del balanceador y la página por el balanceador?, ¿la base MySQL es
+// Multi-AZ, privada y cifrada?, ¿el bucket de
 // facturas está bloqueado y versionado?, ¿la alarma de CPU del grupo avisa al
 // tema y el presupuesto tiene su alerta real? Y el bono: target tracking,
 // máximo de 4 a 10 y la hora pico.
+//
+// Ajuste del 1 de diciembre de 2026 (SIMULADOR.md §6.7): la launch template
+// ya viene en la cuenta inicial y no se califica aparte (si el alumno usa otra,
+// lo que cuenta es que la página salga por el balanceador), y la base ya no
+// pide días de respaldo.
 //
 // Es un simulacro (SIMULADOR.md §6.7): el `texto` y la `retro` de cada punto
 // son DIAGNÓSTICO (qué se ve en la cuenta y por qué no cumple), nunca receta.
@@ -18,14 +23,12 @@
 // health checks, Actual…), el texto y las retros también pueden nombrarlas.
 //
 // Elige «el recurso del alumno» con los mismos detectores que el simulacro 1
-// (simulacro-comun.js). El respaldo por nombre (marea-web-sg, pedidos-alb)
-// solo se usa con recursos que YA existen en la cuenta inicial, nunca con un
-// nombre sugerido. Solo servidor.
+// (simulacro-comun.js). El respaldo por nombre (marea-web-sg, pedidos-alb,
+// pedidos-plantilla) solo se usa con recursos que YA existen en la cuenta
+// inicial, nunca con un nombre sugerido. Solo servidor.
 
 import {
-  ami,
   avanzar,
-  cambiarRolInstancia,
   conexionBase,
   crearAlarma,
   crearBalanceador,
@@ -36,7 +39,6 @@ import {
   crearGrupoSeguridad,
   crearPlantillaLanzamiento,
   crearPresupuesto,
-  crearRol,
   crearVersionPlantilla,
   editarReglasSg,
   gruposDeOyente,
@@ -49,7 +51,7 @@ import {
 import { analizarUserData, esSubredPublica, probarPagina } from '../../public/consola/red.js';
 import { causaDestinos } from '../../public/consola/fallas.js';
 import { LAB, datosLab } from '../../public/labs/simulacro-final-2.js';
-import { armar, check, cidrPrivado, contiene, elegirBucket, elegirVpc, lista, mejorPor, normal, preparar } from './comun.js';
+import { armar, check, cidrPrivado, contiene, elegirBucket, elegirVpc, lista, mejorPor, preparar } from './comun.js';
 import {
   ACTIVAS_RDS,
   alarmasPropias,
@@ -82,8 +84,6 @@ export const REPASO = {
   'puertas/web-solo-alb': ['s2-lab-seguridad/14', 's6-balanceadores/1', 's9-caso/2'],
   'puertas/sin-ssh': ['s2-lab-seguridad/14', 's2-identidades/3'],
   servidores: ['s6-balanceadores/1', 's6-elasticidad/2', 's13-caso/2'],
-  'servidores/plantilla': ['s6-lab-escalar/3', 's6-lab-escalar/5'],
-  'servidores/rol': ['s2-identidades/1', 's13-caso/2'],
   'servidores/asg': ['s6-elasticidad/2', 's6-lab-escalar/7'],
   'servidores/conectado': ['s6-balanceadores/1', 's6-elasticidad/2'],
   'servidores/chequeo-elb': ['s6-lab-escalar/8', 's6-lab-escalar/12'],
@@ -94,7 +94,6 @@ export const REPASO = {
   'inventario/privada': ['s3-vpc/3', 's9-caso/2'],
   'inventario/puerta': ['s2-lab-seguridad/14', 's5-relacionales/2', 's9-caso/2'],
   'inventario/cifrada': ['s2-servicios/1', 's2-responsabilidad/1'],
-  'inventario/retencion': ['s5-disponibilidad/1'],
   facturas: ['s4-seguridad/1', 's4-s3/1'],
   'facturas/existe': ['s4-s3/1', 's4-lab-almacenamiento/3'],
   'facturas/bloqueo': ['s4-seguridad/1', 's4-lab-almacenamiento/4'],
@@ -118,19 +117,16 @@ export const REPASO = {
 export const COMO = {
   'puertas/web-solo-alb': "EC2 → Security Groups → marea-web-sg → Edit inbound rules: en la regla HTTP cambia Source a Custom → marea-alb-sg (el sg-…) → Save rules.",
   'puertas/sin-ssh': "En la misma pantalla (Edit inbound rules de marea-web-sg) → Delete en la regla SSH (22) → Save rules. Si hiciera falta entrar a un servidor, Session Manager (Systems Manager) no necesita el 22.",
-  'servidores/plantilla': "EC2 → Launch Templates → Create launch template: Amazon Linux 2023, t3.micro, Key pair y Subnet: Don't include, Security groups: marea-web-sg, Advanced details → IAM instance profile: marea-ec2-rol y User data: el script tal cual.",
-  'servidores/rol': "En la plantilla: Advanced details → IAM instance profile → marea-ec2-rol, antes de crear el grupo. Si ya existía: Actions → Modify template (Create new version) con marea-ec2-rol, Set default version y termina los servidores viejos uno por uno (EC2 → Instances → Instance state → Terminate (delete) instance): el grupo los reemplaza con la versión nueva.",
-  'servidores/asg': "EC2 → Auto Scaling Groups → Create Auto Scaling group: la plantilla, VPC marea-vpc, una subred de cada zona, Attach to an existing load balancer → pedidos-tg, Turn on Elastic Load Balancing health checks, Desired 2, Min 2, Max 4.",
+  'servidores/asg': "EC2 → Auto Scaling Groups → Create Auto Scaling group: Launch template pedidos-plantilla, VPC marea-vpc, una subred de cada zona, Attach to an existing load balancer → pedidos-tg, Turn on Elastic Load Balancing health checks, Desired 2, Min 2, Max 4.",
   'servidores/conectado': "En el asistente del grupo: Attach to an existing load balancer → Choose from your load balancer target groups → pedidos-tg. Si el grupo ya existe: Integrations → Load balancing → Edit.",
   'servidores/chequeo-elb': "Auto Scaling Groups → el grupo → Details → Health checks → Edit → Turn on Elastic Load Balancing health checks.",
-  'servidores/sanos': "EC2 → Target groups → pedidos-tg → Targets: espera a que pasen de initial a healthy (unos 10 segundos). Si el grupo los saca y lanza otros una y otra vez (Auto Scaling Groups → tu grupo → Activity: «ELB system health check failure») o salen unhealthy con Target.Timeout, el balanceador no llega al 80: la plantilla debe traer marea-web-sg y en marea-web-sg el 80 debe venir de marea-alb-sg. Y el grupo debe estar conectado a pedidos-tg, no a un balanceador nuevo.",
-  'servidores/pagina': "La página sale cuando pedidos-tg tiene servidores healthy con el script de la tarea: EC2 → Load Balancers → pedidos-alb → DNS name → Open in browser. Si sale 503, todavía no hay servidores healthy (mira el punto «sanos»). Si sale otra página, la plantilla trae otro script: Actions → Modify template (Create new version) con el script tal cual, Set default version y termina los servidores viejos para que el grupo lance nuevos.",
+  'servidores/sanos': "EC2 → Target groups → pedidos-tg → Targets: espera a que pasen de initial a healthy (unos 10 segundos). Si el grupo los saca y lanza otros una y otra vez (Auto Scaling Groups → tu grupo → Activity: «ELB system health check failure») o salen unhealthy con Target.Timeout, el balanceador no llega al 80: el grupo debe usar pedidos-plantilla (ya trae marea-web-sg) y en marea-web-sg el 80 debe venir de marea-alb-sg. Y el grupo debe estar conectado a pedidos-tg, no a un balanceador nuevo.",
+  'servidores/pagina': "La página sale cuando pedidos-tg tiene servidores healthy con el script de la tarea: EC2 → Load Balancers → pedidos-alb → DNS name → Open in browser. Si sale 503, todavía no hay servidores healthy (mira el punto «sanos»). Si sale otra página, el grupo usa otra plantilla o una versión cambiada: Auto Scaling Groups → tu grupo → Launch template → Edit → pedidos-plantilla, versión 1, y termina los servidores viejos para que el grupo lance nuevos.",
   'inventario/existe': "Aurora and RDS → Databases → Create database → Standard create → MySQL → Templates: Dev/Test (Free tier no deja Multi-AZ).",
   'inventario/multiaz': "Availability and durability → Multi-AZ DB instance deployment (2 instances). Si la base ya existe: Modify → Multi-AZ DB instance → Apply immediately.",
   'inventario/privada': "Connectivity → VPC marea-vpc → DB subnet group: marea-db-subnets → Public access: No. «Create new DB Subnet Group» usa todas las subredes, también las públicas.",
   'inventario/puerta': "Connectivity → Existing VPC security groups: marea-db-sg (puedes quitar default; no uses «Create new», que agrega una regla con tu IP). Si los servidores usan otro grupo, en marea-db-sg el origen del 3306 debe ser ese grupo.",
   'inventario/cifrada': "Additional configuration → Encryption: Enable encryption (viene marcado). Una base sin cifrar no se cifra después: se toma un snapshot, se copia cifrado y se restaura.",
-  'inventario/retencion': "Additional configuration → Backup retention period: los días de tu tarea. Si la base ya existe: Modify → Apply immediately.",
   'facturas/existe': "S3 → Create bucket → Bucket name: marea-facturas- y tu sufijo, exacto. El nombre de un bucket no se cambia: se crea otro.",
   'facturas/bloqueo': "Al crear el bucket deja marcado Block all public access (viene así). Si ya existe: Permissions → Block public access (bucket settings) → Edit → Block all public access → Save changes → escribe confirm.",
   'facturas/versionado': "Al crear: Bucket Versioning → Enable. Si ya existe: Properties → Bucket Versioning → Edit → Enable.",
@@ -148,7 +144,6 @@ export const COMO = {
 // Frases neutras: el recurso de arriba todavía no existe (spec-comun §3.1.4).
 const SIN_GRUPO = 'Todavía no hay un grupo de Auto Scaling activo: este punto se revisa en él.';
 const sinServidores = (asg) => `Tu grupo «${asg.nombre}» todavía no tiene servidores en servicio: este punto se revisa en ellos.`;
-const SIN_PLANTILLA = 'Todavía no hay una launch template: este punto se revisa en ella.';
 const PLANTILLA_BORRADA = (asg) => `La plantilla de «${asg.nombre}» ya no existe: el grupo no puede lanzar servidores.`;
 const SIN_BASE = 'Todavía no hay una base MySQL: este punto se revisa en ella.';
 const SIN_BUCKET = 'Todavía no hay un bucket para las facturas: este punto se revisa en él.';
@@ -167,7 +162,6 @@ const sinRepetir = (xs) => [...new Set(xs)];
 const y = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}` : xs[0] ?? '');
 const gruposDestino = (estado) => estado.elb?.gruposDestino ?? [];
 const plantillaPorId = (estado, id) => (estado.autoscaling?.plantillas ?? []).find((p) => p.id === id) ?? null;
-const rolPorNombre = (estado, nombre) => (estado.iam?.roles ?? []).find((r) => normal(r.nombre) === normal(nombre)) ?? null;
 /** El nombre de una VPC para la retro: la que trae toda cuenta se dice así. */
 const fmtVpcId = (estado, id) => {
   const v = (estado.vpcs ?? []).find((z) => z.id === id);
@@ -191,8 +185,10 @@ const DISPARO = { ACTUAL: 'Actual', FORECASTED: 'Forecasted' };
 /* ====================================================== el contexto */
 
 /**
- * Los dos puntos de la plantilla que se califican solo con ella (sin el grupo):
- * así se elige la mejor versión cuando todavía no hay grupo o su plantilla ya no existe.
+ * Qué tan completa está una versión de plantilla (no da puntos: la plantilla ya
+ * viene en la cuenta). Solo sirve para elegir la mejor versión cuando todavía
+ * no hay grupo o su plantilla ya no existe, y de ahí sacar el grupo de
+ * seguridad que usarán los servidores.
  */
 function evaluarPlantilla(estado, x, pv) {
   const d = pv.version.datos ?? {};
@@ -234,7 +230,7 @@ function checksPuertas(estado, x, ctx) {
   const tWeb = `A los servidores solo les llega HTTP (80) desde ${x.sgAlb}`;
   const tSsh = 'Ninguna regla deja entrar SSH (22) desde internet';
   const { web, sgsAlb } = ctx;
-  if (!web.length) return [check('web-solo-alb', tWeb, 6, false, SIN_PUERTAS_WEB), check('sin-ssh', tSsh, 5, false, SIN_PUERTAS_WEB)];
+  if (!web.length) return [check('web-solo-alb', tWeb, 7, false, SIN_PUERTAS_WEB), check('sin-ssh', tSsh, 5, false, SIN_PUERTAS_WEB)];
   const nombres = nombresDe(estado, web);
 
   // El 80: ninguna regla desde una IP y alguna desde el grupo del balanceador.
@@ -274,80 +270,26 @@ function checksPuertas(estado, x, ctx) {
   } else {
     rSsh = `Ninguna regla de ${nombres} deja intentar el 22 desde internet: una puerta menos que atacar.`;
   }
-  return [check('web-solo-alb', tWeb, 6, okWeb, rWeb), check('sin-ssh', tSsh, 5, okSsh, rSsh)];
+  return [check('web-solo-alb', tWeb, 7, okWeb, rWeb), check('sin-ssh', tSsh, 5, okSsh, rSsh)];
 }
 
 /* ========================================================= servidores */
 
 function checksServidores(estado, x, ctx) {
-  const tPlantilla = 'La launch template usa Amazon Linux 2023, un tipo micro y el script de la tarea';
-  const tRol = `Todos los servidores, hoy y mañana, usan ${x.rol} (o un rol que solo lee S3)`;
-  const tAsg = `Un grupo de Auto Scaling con la plantilla, en las dos zonas de ${x.vpcNombre}, con mínimo y deseado de 2`;
+  const tAsg = `Un grupo de Auto Scaling con la plantilla ${x.plantilla}, en las dos zonas de ${x.vpcNombre}, con mínimo y deseado de 2`;
   const tConectado = `El grupo está conectado al grupo de destino ${x.tg}`;
   const tElb = 'El grupo usa las revisiones de salud del balanceador (ELB health checks)';
   const tSanos = `Al menos 2 servidores healthy en ${x.tg}, en 2 zonas`;
   const tPagina = `El DNS de ${x.alb} abre la página y dice «${x.textoPagina}»`;
-  const { asg, servidores, alb, tg, vRev } = ctx;
-  const sinPlantilla = asg ? PLANTILLA_BORRADA(asg) : SIN_PLANTILLA;
-
-  // La plantilla (aunque el grupo falle).
-  let okPlantilla = false;
-  let rPlantilla = sinPlantilla;
-  if (vRev) {
-    const { plantilla: p, version: v } = vRev;
-    const d = v.datos ?? {};
-    const u = analizarUserData({ ami: d.ami, userData: d.userData ?? '' });
-    const quien = `La versión ${v.numero} de «${p.nombre}»`;
-    if (d.ami !== 'al2023') rPlantilla = `${quien} usa ${ami(d.ami)?.nombre ?? d.ami}; la cooperativa pidió Amazon Linux 2023.`;
-    else if (!['t2.micro', 't3.micro'].includes(d.tipo)) rPlantilla = `${quien} usa ${d.tipo}; se pidió un tipo micro (t2.micro o t3.micro).`;
-    else if (!String(d.userData ?? '').trim()) rPlantilla = `${quien} no trae script en User data: los servidores arrancarían sin la página de pedidos.`;
-    else if (!contiene(d.userData, x.textoPagina)) rPlantilla = `El script de ${quien.charAt(0).toLowerCase()}${quien.slice(1)} no dice «${x.textoPagina}»: los servidores mostrarían otra página.`;
-    else if (!u.corrio || u.problemas.length) rPlantilla = `El script de la versión ${v.numero} de «${p.nombre}» no corre bien al arrancar: ${u.problemas[0] ?? 'cloud-init no lo ejecuta.'}`;
-    else {
-      okPlantilla = true;
-      rPlantilla = `${quien} usa Amazon Linux 2023, ${d.tipo} y el script de los pedidos: todos los servidores salen iguales.`;
-    }
-  }
-
-  // El rol: en la plantilla y en todos los servidores en servicio.
-  let okRol = false;
-  let rRol = sinPlantilla;
-  if (vRev) {
-    const { plantilla: p, version: v } = vRev;
-    const perfil = v.datos?.perfilIam ?? null;
-    const sinRol = servidores.filter((i) => !(i.rolIam && rolMinimoS3(estado, i.rolIam)));
-    const rol = perfil ? rolPorNombre(estado, perfil) : null;
-    if (!perfil) {
-      rRol = `${servidores.some((i) => i.rolIam) ? 'Tus servidores de hoy ya tienen rol, pero l' : 'L'}a versión ${v.numero} de «${p.nombre}» no trae ningún rol de IAM: los servidores que lance no podrán leer la lista de precios sin llaves.`;
-    } else if (!rol) {
-      rRol = `La plantilla trae «${perfil}», que ya no existe en IAM: los servidores que lance no tendrán permiso.`;
-    } else if (rol.servicio !== 'ec2.amazonaws.com') {
-      rRol = `La plantilla trae «${perfil}», que confía en ${rol.servicio}, no en EC2: un servidor no lo puede usar.`;
-    } else if (!rolMinimoS3(estado, perfil)) {
-      const pols = rol.politicas ?? [];
-      rRol = pols.includes('AmazonS3ReadOnlyAccess')
-        ? `La plantilla trae «${perfil}», que tiene ${lista(pols)}: más permisos de los que necesita un servidor que solo lee.`
-        : pols.length
-          ? `La plantilla trae «${perfil}», que tiene ${lista(pols)}: no es solo lectura de S3.`
-          : `La plantilla trae «${perfil}», que no tiene ninguna política: con eso los servidores no leen la lista de precios.`;
-    } else if (sinRol.length) {
-      const ninguno = sinRol.every((i) => !i.rolIam);
-      rRol = `${sinRol.length} de ${servidores.length} servidores en servicio no traen ${ninguno ? 'el rol' : 'un rol que solo lea S3'} (${lista(sinRol.map((i) => i.id))})${ninguno ? ': se lanzaron con una versión anterior de la plantilla' : ''}.`;
-    } else {
-      okRol = true;
-      rRol = `La plantilla trae «${perfil}» y ${servidores.length ? `tus ${servidores.length} servidores lo usan` : 'cada servidor que lance el grupo lo traerá'}: leen la lista de precios sin llaves guardadas.`;
-    }
-  }
+  const { asg, alb, tg } = ctx;
 
   if (!asg) {
     return [
-      check('plantilla', tPlantilla, 4, okPlantilla, rPlantilla),
-      check('rol', tRol, 4, okRol, rRol),
-      check('asg', tAsg, 6, false, SIN_GRUPO),
-      check('conectado', tConectado, 4, false, SIN_GRUPO),
-      check('chequeo-elb', tElb, 3, false, SIN_GRUPO),
-      check('sanos', tSanos, 5, false, SIN_GRUPO),
-      check('pagina', tPagina, 5, false, retroPagina(estado, x, alb).r)
+      check('asg', tAsg, 7, false, SIN_GRUPO),
+      check('conectado', tConectado, 5, false, SIN_GRUPO),
+      check('chequeo-elb', tElb, 4, false, SIN_GRUPO),
+      check('sanos', tSanos, 6, false, SIN_GRUPO),
+      check('pagina', tPagina, 6, false, retroPagina(estado, x, alb).r)
     ];
   }
 
@@ -412,7 +354,7 @@ function checksServidores(estado, x, ctx) {
         : codigos.includes('Target.Timeout')
         ? ' El balanceador pregunta por el puerto 80 y nadie le contesta a tiempo: el grupo de seguridad que usan tus servidores no deja pasar al balanceador.'
         : codigos.includes('Target.FailedHealthChecks') || codigos.includes('Target.ResponseCodeMismatch')
-          ? ' Los servidores contestan, pero no con la página: el script quizá no es el de la tarea (solo corre en el primer arranque).'
+          ? ` Los servidores contestan, pero no con la página de pedidos: quizá el grupo no usa ${x.plantilla} como la dejó el técnico (el script solo corre en el primer arranque).`
           : sacados
             ? ` «${asg.nombre}» ya sacó ${sacados} servidores porque el balanceador los vio unhealthy, y los que lanzó en su lugar todavía están en revisión. Si siguen saliendo y entrando, algo entre el balanceador y los servidores (el puerto 80 o la página) no responde como debe.`
             : propios.some((d) => d.salud === 'initial')
@@ -424,13 +366,11 @@ function checksServidores(estado, x, ctx) {
 
   const pagina = retroPagina(estado, x, alb);
   return [
-    check('plantilla', tPlantilla, 4, okPlantilla, rPlantilla),
-    check('rol', tRol, 4, okRol, rRol),
-    check('asg', tAsg, 6, okAsg, rAsg),
-    check('conectado', tConectado, 4, okConectado, rConectado),
-    check('chequeo-elb', tElb, 3, okElb, rElb),
-    check('sanos', tSanos, 5, okSanos, rSanos),
-    check('pagina', tPagina, 5, pagina.ok, pagina.r)
+    check('asg', tAsg, 7, okAsg, rAsg),
+    check('conectado', tConectado, 5, okConectado, rConectado),
+    check('chequeo-elb', tElb, 4, okElb, rElb),
+    check('sanos', tSanos, 6, okSanos, rSanos),
+    check('pagina', tPagina, 6, pagina.ok, pagina.r)
   ];
 }
 
@@ -442,7 +382,7 @@ function retroPagina(estado, x, alb) {
   if (r.resultado === 'ok' && r.codigoHttp === 200) {
     return contiene(r.html, x.textoPagina)
       ? { ok: true, r: `Al abrir ${dir} sale la página con «${x.textoPagina}»: los restaurantes ya pueden apartar la pesca del día.` }
-      : { ok: false, r: `La página de ${dir} abre, pero no dice «${x.textoPagina}»: los servidores muestran otro contenido.` };
+      : { ok: false, r: `La página de ${dir} abre, pero no dice «${x.textoPagina}»: los servidores muestran otro contenido, así que no salieron de ${x.plantilla} como la dejó el técnico.` };
   }
   if (r.codigoHttp === 503) return { ok: false, r: `Al abrir ${dir} sale 503: ${alb.nombre} no tiene servidores sanos a quién mandar la visita.` };
   if (r.codigoHttp === 502 || r.codigoHttp === 504) return { ok: false, r: `Al abrir ${dir} sale ${r.codigoHttp}: el balanceador no logra respuesta de los servidores.` };
@@ -452,14 +392,13 @@ function retroPagina(estado, x, alb) {
 
 /* ========================================================= inventario */
 
-/** Los 6 puntos de una base (también para elegir la que más cumple). */
+/** Los 5 puntos de una base (también para elegir la que más cumple). */
 function checksDeBase(estado, x, ctx, b) {
   const tExiste = 'Una base Amazon RDS for MySQL lista para usarse';
   const tMultiaz = 'Despliegue Multi-AZ DB instance: una copia en espera en otra zona';
   const tPrivada = 'Sin acceso público y solo en las subredes privadas';
   const tPuerta = 'Solo los servidores llegan al 3306 de la base, por su grupo de seguridad';
   const tCifrada = 'La base está cifrada';
-  const tRetencion = `Respaldos automáticos de ${x.retencion} días o más`;
 
   // Existe y atiende.
   const okExiste = b.motor === 'mysql' && ACTIVAS_RDS.includes(b.estado);
@@ -521,25 +460,18 @@ function checksDeBase(estado, x, ctx, b) {
   } else if (otros.length) rPuerta = `La base solo deja entrar a ${nombresDe(estado, sinRepetir(otros.map(({ r }) => r.origen)))}, y tus servidores usan ${nombresWeb}.`;
   else rPuerta = `${noLlegan.length} de ${servidores.length} servidores no llegan al 3306 de «${b.id}» (por ejemplo ${noLlegan[0].id}).`;
 
-  // Cifrada y con su retención.
+  // Cifrada.
   const okCifrada = b.cifrada === true;
   const rCifrada = okCifrada
     ? `«${b.id}» cifra sus datos y sus respaldos con KMS: un respaldo copiado fuera de la cuenta no se puede leer.`
     : `«${b.id}» guarda los datos sin cifrar: el inventario y los precios quedan legibles en cualquier copia.`;
-  const okRetencion = Number(b.retencion) >= x.retencion;
-  const rRetencion = okRetencion
-    ? `«${b.id}» guarda respaldos automáticos de ${b.retencion} días: se puede regresar a cualquier momento de ese periodo.`
-    : Number(b.retencion) > 0
-      ? `«${b.id}» guarda respaldos automáticos de ${b.retencion} días; se pidieron ${x.retencion}.`
-      : `«${b.id}» no guarda respaldos automáticos (0 días); se pidieron ${x.retencion}.`;
 
   return [
-    check('existe', tExiste, 4, okExiste, rExiste),
-    check('multiaz', tMultiaz, 5, okMulti, rMulti),
+    check('existe', tExiste, 5, okExiste, rExiste),
+    check('multiaz', tMultiaz, 6, okMulti, rMulti),
     check('privada', tPrivada, 5, okPrivada, rPrivada),
-    check('puerta', tPuerta, 3, okPuerta, rPuerta),
-    check('cifrada', tCifrada, 2, okCifrada, rCifrada),
-    check('retencion', tRetencion, 3, okRetencion, rRetencion)
+    check('puerta', tPuerta, 4, okPuerta, rPuerta),
+    check('cifrada', tCifrada, 2, okCifrada, rCifrada)
   ];
 }
 
@@ -548,12 +480,11 @@ function checksInventario(estado, x, ctx) {
   const otras = (estado.rds?.instancias ?? []).filter((b) => !['deleting', 'deleted'].includes(b.estado));
   const r = otras.length ? `Solo hay réplicas de lectura o miembros de un clúster (${lista(otras.map((b) => `«${b.id}»`))}): este punto se revisa en una base principal MySQL.` : SIN_BASE;
   return [
-    check('existe', 'Una base Amazon RDS for MySQL lista para usarse', 4, false, r),
-    check('multiaz', 'Despliegue Multi-AZ DB instance: una copia en espera en otra zona', 5, false, r),
+    check('existe', 'Una base Amazon RDS for MySQL lista para usarse', 5, false, r),
+    check('multiaz', 'Despliegue Multi-AZ DB instance: una copia en espera en otra zona', 6, false, r),
     check('privada', 'Sin acceso público y solo en las subredes privadas', 5, false, r),
-    check('puerta', 'Solo los servidores llegan al 3306 de la base, por su grupo de seguridad', 3, false, r),
-    check('cifrada', 'La base está cifrada', 2, false, r),
-    check('retencion', `Respaldos automáticos de ${x.retencion} días o más`, 3, false, r)
+    check('puerta', 'Solo los servidores llegan al 3306 de la base, por su grupo de seguridad', 4, false, r),
+    check('cifrada', 'La base está cifrada', 2, false, r)
   ];
 }
 
@@ -574,7 +505,7 @@ function checksFacturas(estado, x) {
     rExiste = nombres.length ? `Tus buckets: ${lista(nombres)}; ninguno se llama ${x.bucket}.` : SIN_BUCKET;
   }
   if (!b) {
-    return [check('existe', tExiste, 3, false, rExiste), check('bloqueo', tBloqueo, 3, false, SIN_BUCKET), check('versionado', tVersionado, 3, false, SIN_BUCKET)];
+    return [check('existe', tExiste, 4, false, rExiste), check('bloqueo', tBloqueo, 3, false, SIN_BUCKET), check('versionado', tVersionado, 4, false, SIN_BUCKET)];
   }
 
   const apagadas = BLOQUEOS.filter(([k]) => !b.bloqueoPublico?.[k]).map(([, n]) => n);
@@ -587,7 +518,7 @@ function checksFacturas(estado, x) {
     : b.versionado === 'Suspended'
       ? `El versionado de ${b.nombre} está suspendido: las facturas nuevas ya no guardan versiones.`
       : `${b.nombre} no guarda versiones: una factura sobrescrita o borrada se pierde.`;
-  return [check('existe', tExiste, 3, eleccion.exacto, rExiste), check('bloqueo', tBloqueo, 3, !apagadas.length, rBloqueo), check('versionado', tVersionado, 3, okVersionado, rVersionado)];
+  return [check('existe', tExiste, 4, eleccion.exacto, rExiste), check('bloqueo', tBloqueo, 3, !apagadas.length, rBloqueo), check('versionado', tVersionado, 4, okVersionado, rVersionado)];
 }
 
 /* ========================================================= vigilancia */
@@ -740,26 +671,24 @@ export function revisar(estadoOriginal, datos) {
  *
  * `o` (opcional) arma los caminos alternos y los errores de los escenarios
  * (src/rubricas/escenarios/simulacro-final-2.js); sin `o`, la solución completa
- * con el bono:
+ * con el bono. El grupo usa pedidos-plantilla, la que ya viene en la cuenta,
+ * salvo en los casos que dicen «plantilla propia»:
  *   sinBono            sin política ni hora pico, y máximo 2 (los 3 puntos del bono fallan)
  *   saludEc2           el grupo con EC2 health checks
  *   sinDestinos        el grupo sin grupo de destino
  *   nuevoLb            el grupo con «Attach to a new load balancer» (balanceador y grupo de destino pedidos-asg-1, grupo default)
  *   asgPrivadas        el grupo en las dos subredes privadas
  *   unaZona            el grupo en una sola subred (mínimo 2)
- *   versionLatest      una versión 2 de la plantilla y el grupo en $Latest
- *   sgPlantillaDefault la plantilla con el grupo default de marea-vpc
- *   sgWebNuevo         un grupo nuevo para los servidores (80 desde el balanceador) y marea-web-sg sin tocar;
- *                      en marea-db-sg el 3306 pasa a venir del grupo nuevo, salvo con dbSgSinCambiar
- *   userDataOtro       el script de otro alumno
- *   sinRolEnPlantilla  la plantilla sin rol; al final, el rol puesto a mano en cada servidor
- *   rolFull            la plantilla con un rol nuevo que tiene AmazonS3FullAccess; rolVacio: un rol nuevo sin políticas
+ *   versionLatest      una versión 2 de pedidos-plantilla (igual a la 1) y el grupo en $Latest
+ *   sgPlantillaDefault una plantilla propia (pedidos-plantilla-2) con el grupo default de marea-vpc
+ *   sgWebNuevo         un grupo nuevo para los servidores (80 desde el balanceador), en una plantilla propia,
+ *                      y marea-web-sg sin tocar; en marea-db-sg el 3306 pasa a venir del grupo nuevo, salvo con dbSgSinCambiar
+ *   userDataOtro       una plantilla propia con el script de otro alumno
  *   singleAz           la base Single-AZ
  *   basePublica        la base con Public access: Yes
  *   baseSgNuevo        la base con «Create new» en el grupo de seguridad (3306 desde la IP de casa)
  *   baseSinGrupoSubredes la base con «Create new DB Subnet Group» (todas las subredes)
  *   sgDefaultEnBase    la base con [default, marea-db-sg]; soloDefaultEnBase: solo con default
- *   retencion          los días de respaldo
  *   bucketMalEscrito   el bucket como marea-factura-<sufijo>; sinVersionado; cifradoBucket ('SSE-KMS')
  *   comparacion        la comparación de la alarma
  *   alertaAbsoluta     la alerta en USD (ABSOLUTE_VALUE) y a otro correo; alertaPronostico: FORECASTED
@@ -801,18 +730,17 @@ export function solucion(datos, o = {}) {
       editarReglasSg(e, sgWeb.id, 'entrada', [tcp(80, sgAlb.id)]);
     }
 
-    // servidores: plantilla con el rol y el grupo conectado a pedidos-tg
-    let rol = x.rol;
-    if (o.rolFull) rol = crearRol(e, { nombre: 'marea-ec2-completo', servicio: 'ec2.amazonaws.com', politicas: ['AmazonS3FullAccess'] }).nombre;
-    if (o.rolVacio) rol = crearRol(e, { nombre: 'marea-ec2-vacio', servicio: 'ec2.amazonaws.com', politicas: [] }).nombre;
+    // servidores: el grupo con la plantilla que ya está en la cuenta, conectado a pedidos-tg
+    let plantilla = e.autoscaling.plantillas.find((z) => z.nombre === x.plantilla);
     const datosPlantilla = {
       ami: 'al2023',
       tipo: 't3.micro',
       gruposSeguridad: [o.sgPlantillaDefault ? sgDefault.id : sgServidores.id],
       userData: o.userDataOtro ? x.userData.replace(x.textoPagina, 'muelle zz0000') : x.userData,
-      perfilIam: o.sinRolEnPlantilla ? null : rol
+      perfilIam: x.rol
     };
-    const plantilla = crearPlantillaLanzamiento(e, { nombre: x.plantilla, descripcion: 'Servidor de pedidos', datos: datosPlantilla });
+    // Una plantilla propia del alumno, en lugar de la que dejó el técnico.
+    if (o.sgPlantillaDefault || o.userDataOtro || o.sgWebNuevo) plantilla = crearPlantillaLanzamiento(e, { nombre: `${x.plantilla}-2`, descripcion: 'Servidor de pedidos', datos: datosPlantilla });
     if (o.versionLatest) crearVersionPlantilla(e, plantilla.id, { descripcion: 'Servidor de pedidos (v2)', datos: datosPlantilla });
     // «Attach to a new load balancer» del asistente: grupo de destino y balanceador nuevos, con el grupo default de la VPC.
     let destino = tg;
@@ -851,8 +779,7 @@ export function solucion(datos, o = {}) {
       publica: Boolean(o.basePublica),
       gruposSeguridad: gruposBase,
       ...(o.baseSgNuevo ? { nuevoGrupo: 'inventario-marea-sg' } : {}),
-      cifrada: true,
-      retencion: o.retencion ?? x.retencion
+      cifrada: true
     });
 
     // facturas: bloqueo (por omisión) y versionado
@@ -882,11 +809,6 @@ export function solucion(datos, o = {}) {
       // bono: la hora pico (crece por su política)
       simularCargaAsg(e, x.asg, { cpu: 90, minutos: 12 });
       esperar(3 * 60_000);
-    }
-    // El rol puesto a mano en los servidores ya lanzados (después de la última espera: spec-comun §8).
-    if (o.sinRolEnPlantilla) {
-      const g = e.autoscaling.grupos.find((z) => z.nombre === x.asg);
-      for (const m of g.instancias.filter((z) => z.ciclo === 'InService')) cambiarRolInstancia(e, m.id, x.rol);
     }
     return e;
   } finally {

@@ -41,15 +41,13 @@
 // hora pico y con máximo 2): con el bono, sus 8 puntos compensarían el error y
 // todo daría 100.
 
-import { cambiarRolInstancia, crearPlantillaLanzamiento, editarAlarma, editarReglasSg } from '../../../public/consola/modelo.js';
+import { crearGrupoAutoScaling, editarAlarma, editarReglasSg } from '../../../public/consola/modelo.js';
 import { datosLab } from '../../../public/labs/simulacro-final-2.js';
 
 const BONO = ['escala/politica', 'escala/maximo', 'escala/crecio'];
 const TODOS = [
   'puertas/web-solo-alb',
   'puertas/sin-ssh',
-  'servidores/plantilla',
-  'servidores/rol',
   'servidores/asg',
   'servidores/conectado',
   'servidores/chequeo-elb',
@@ -60,7 +58,6 @@ const TODOS = [
   'inventario/privada',
   'inventario/puerta',
   'inventario/cifrada',
-  'inventario/retencion',
   'facturas/existe',
   'facturas/bloqueo',
   'facturas/versionado',
@@ -96,20 +93,10 @@ export const CASOS = [
     exacto: true,
     retro: { 'puertas/web-solo-alb': 'pedidos-web-sg', 'inventario/puerta': 'pedidos-web-sg' }
   },
-  {
-    nombre: 'el rol también puesto a mano en cada servidor (3)',
-    cambiar: (e, d) => {
-      for (const id of enServicio(e, d)) cambiarRolInstancia(e, id, datosLab(d).rol);
-    },
-    obtenidos: 100,
-    fallan: [],
-    exacto: true
-  },
   { nombre: 'la alerta del presupuesto en USD (ABSOLUTE_VALUE) y a otro correo (4)', o: { alertaAbsoluta: true }, obtenidos: 100, fallan: [], exacto: true, retro: { 'vigilancia/alerta': 'contabilidad@mareaalta.mx' } },
   { nombre: 'la alarma con GreaterThanOrEqualToThreshold (5)', o: { comparacion: 'GreaterThanOrEqualToThreshold' }, obtenidos: 100, fallan: [], exacto: true },
-  { nombre: 'respaldos de 35 días (6)', o: { retencion: 35 }, obtenidos: 100, fallan: [], exacto: true, retro: { 'inventario/retencion': '35 días' } },
   { nombre: 'el bucket además con SSE-KMS (7)', o: { cifradoBucket: 'SSE-KMS' }, obtenidos: 100, fallan: [], exacto: true },
-  { nombre: 'una versión 2 de la plantilla y el grupo en $Latest (8)', o: { versionLatest: true }, obtenidos: 100, fallan: [], exacto: true, retro: { 'servidores/plantilla': 'La versión 2' } },
+  { nombre: 'una versión 2 de pedidos-plantilla, igual a la 1, y el grupo en $Latest (8)', o: { versionLatest: true }, obtenidos: 100, fallan: [], exacto: true, retro: { 'servidores/asg': 'usa «pedidos-plantilla»' } },
   {
     nombre: 'marea-web-sg con el 22 solo desde la IP de casa (/32) y sin 0.0.0.0/0 (9)',
     cambiar: (e, d) => {
@@ -139,7 +126,7 @@ export const CASOS = [
       const sg = sgDe(e, d, datosLab(d).sgWeb);
       editarReglasSg(e, sg.id, 'entrada', [...sg.entrada, tcp(80, '0.0.0.0/0')]);
     },
-    obtenidos: 94,
+    obtenidos: 93,
     fallan: ['puertas/web-solo-alb', ...BONO],
     exacto: true,
     retro: { 'puertas/web-solo-alb': '0.0.0.0/0' }
@@ -156,19 +143,11 @@ export const CASOS = [
     exacto: true,
     retro: { 'puertas/sin-ssh': 'cualquier computadora del mundo' }
   },
-  {
-    nombre: 'ERROR la plantilla sin rol; el rol puesto a mano en los servidores (E3)',
-    o: { ...SIN_BONO, sinRolEnPlantilla: true },
-    obtenidos: 96,
-    fallan: ['servidores/rol', ...BONO],
-    exacto: true,
-    retro: { 'servidores/rol': 'no trae ningún rol' }
-  },
-  { nombre: 'ERROR el grupo con EC2 health checks (E4)', o: { ...SIN_BONO, saludEc2: true }, obtenidos: 97, fallan: ['servidores/chequeo-elb', ...BONO], exacto: true, retro: { 'servidores/chequeo-elb': 'EC2 health checks' } },
+  { nombre: 'ERROR el grupo con EC2 health checks (E4)', o: { ...SIN_BONO, saludEc2: true }, obtenidos: 96, fallan: ['servidores/chequeo-elb', ...BONO], exacto: true, retro: { 'servidores/chequeo-elb': 'EC2 health checks' } },
   {
     nombre: 'ERROR el grupo no está conectado a pedidos-tg (E5)',
     o: { ...SIN_BONO, sinDestinos: true },
-    obtenidos: 83,
+    obtenidos: 79,
     fallan: ['servidores/conectado', 'servidores/chequeo-elb', 'servidores/sanos', 'servidores/pagina', ...BONO],
     exacto: true,
     retro: { 'servidores/conectado': 'no está conectado a ningún grupo de destino', 'servidores/pagina': '503' }
@@ -176,16 +155,16 @@ export const CASOS = [
   {
     nombre: 'ERROR el grupo en una sola zona (E6)',
     o: { ...SIN_BONO, unaZona: true },
-    obtenidos: 89,
+    obtenidos: 87,
     fallan: ['servidores/asg', 'servidores/sanos', ...BONO],
     exacto: true,
     // La retro de sanos dice en qué zona está cada servidor (revisión de claridad).
     retro: { 'servidores/asg': 'solo tiene subredes en us-east-1a', 'servidores/sanos': '(us-east-1a): healthy' }
   },
   {
-    nombre: 'ERROR la plantilla con el grupo default en lugar de marea-web-sg (E7)',
+    nombre: 'ERROR una plantilla propia con el grupo default en lugar de marea-web-sg (E7)',
     o: { ...SIN_BONO, sgPlantillaDefault: true },
-    obtenidos: 81,
+    obtenidos: 77,
     fallan: ['puertas/web-solo-alb', 'servidores/sanos', 'servidores/pagina', 'inventario/puerta', ...BONO],
     exacto: true,
     // La «All traffic» del default hacia sí mismo no cuenta como el 22 abierto a «un sg-…».
@@ -195,17 +174,17 @@ export const CASOS = [
     // Se revisan pedidos-alb y pedidos-tg (los que nombran los textos), no el balanceador nuevo del grupo.
     nombre: 'ERROR el grupo con «Attach to a new load balancer»: balanceador y grupo de destino nuevos (E23)',
     o: { ...SIN_BONO, nuevoLb: true },
-    obtenidos: 86,
+    obtenidos: 83,
     pasan: ['puertas/web-solo-alb', 'servidores/chequeo-elb'],
     fallan: ['servidores/conectado', 'servidores/sanos', 'servidores/pagina', ...BONO],
     exacto: true,
     retro: { 'servidores/conectado': '«pedidos-asg-1», y pedidos-alb reparte a «pedidos-tg»', 'servidores/sanos': 'no están registrados ahí', 'servidores/pagina': '503' }
   },
-  { nombre: 'ERROR la base Single-AZ (E8)', o: { ...SIN_BONO, singleAz: true }, obtenidos: 95, fallan: ['inventario/multiaz', ...BONO], exacto: true, retro: { 'inventario/multiaz': 'Single-AZ' } },
+  { nombre: 'ERROR la base Single-AZ (E8)', o: { ...SIN_BONO, singleAz: true }, obtenidos: 94, fallan: ['inventario/multiaz', ...BONO], exacto: true, retro: { 'inventario/multiaz': 'Single-AZ' } },
   {
     nombre: 'ERROR la base con «Create new» en el grupo de seguridad: 3306 desde la IP de casa (E9)',
     o: { ...SIN_BONO, baseSgNuevo: true },
-    obtenidos: 97,
+    obtenidos: 96,
     fallan: ['inventario/puerta', ...BONO],
     exacto: true,
     retro: { 'inventario/puerta': 'la IP de tu casa' }
@@ -222,12 +201,12 @@ export const CASOS = [
   {
     nombre: 'ERROR el bucket se llama marea-factura-<sufijo> (E12)',
     o: { ...SIN_BONO, bucketMalEscrito: true },
-    obtenidos: 97,
+    obtenidos: 96,
     fallan: ['facturas/existe', ...BONO],
     exacto: true,
     retro: { 'facturas/existe': 'se revisaron en' }
   },
-  { nombre: 'ERROR el bucket sin versionado (E13)', o: { ...SIN_BONO, sinVersionado: true }, obtenidos: 97, fallan: ['facturas/versionado', ...BONO], exacto: true, retro: { 'facturas/versionado': 'no guarda versiones' } },
+  { nombre: 'ERROR el bucket sin versionado (E13)', o: { ...SIN_BONO, sinVersionado: true }, obtenidos: 96, fallan: ['facturas/versionado', ...BONO], exacto: true, retro: { 'facturas/versionado': 'no guarda versiones' } },
   {
     nombre: 'ERROR la alarma vigila un solo servidor (InstanceId) (E14)',
     o: SIN_BONO,
@@ -252,28 +231,12 @@ export const CASOS = [
   { nombre: 'ERROR la alerta del presupuesto solo Forecasted (E15)', o: { ...SIN_BONO, alertaPronostico: true }, obtenidos: 92, fallan: ['vigilancia/alerta', ...BONO], exacto: true, retro: { 'vigilancia/alerta': 'Forecasted' } },
   { nombre: 'ERROR el presupuesto con otro monto (E16)', o: { ...SIN_BONO, monto: 999 }, obtenidos: 94, fallan: ['vigilancia/monto', ...BONO], exacto: true, retro: { 'vigilancia/monto': '999 USD' } },
   {
-    nombre: 'ERROR el user data de otro alumno (E17)',
+    nombre: 'ERROR una plantilla propia con el script de otro alumno (E17)',
     o: { ...SIN_BONO, userDataOtro: true },
-    obtenidos: 91,
-    fallan: ['servidores/plantilla', 'servidores/pagina', ...BONO],
+    obtenidos: 94,
+    fallan: ['servidores/pagina', ...BONO],
     exacto: true,
-    retro: { 'servidores/plantilla': 'mostrarían otra página', 'servidores/pagina': 'no dice' }
-  },
-  {
-    nombre: 'ERROR la plantilla con un rol nuevo que tiene AmazonS3FullAccess (E18)',
-    o: { ...SIN_BONO, rolFull: true },
-    obtenidos: 96,
-    fallan: ['servidores/rol', ...BONO],
-    exacto: true,
-    retro: { 'servidores/rol': 'AmazonS3FullAccess' }
-  },
-  {
-    nombre: 'ERROR la plantilla con un rol nuevo sin políticas (E24)',
-    o: { ...SIN_BONO, rolVacio: true },
-    obtenidos: 96,
-    fallan: ['servidores/rol', ...BONO],
-    exacto: true,
-    retro: { 'servidores/rol': 'que no tiene ninguna política' }
+    retro: { 'servidores/pagina': 'no dice' }
   },
   { nombre: 'ERROR el presupuesto anual (E25)', o: { ...SIN_BONO, periodo: 'ANNUALLY' }, obtenidos: 94, fallan: ['vigilancia/monto', ...BONO], exacto: true, retro: { 'vigilancia/monto': 'es anual' } },
   { nombre: 'ERROR la alerta Actual a otro porcentaje (E26)', o: { ...SIN_BONO, umbralAlerta: 50 }, obtenidos: 92, fallan: ['vigilancia/alerta', ...BONO], exacto: true, retro: { 'vigilancia/alerta': 'son: Actual 50 %' } },
@@ -285,14 +248,14 @@ export const CASOS = [
       const x = datosLab(d);
       editarReglasSg(e, sgDe(e, d, x.sgWeb).id, 'entrada', [tcp(80, sgDe(e, d, x.sgAlb).id)]);
     },
-    obtenidos: 11,
+    obtenidos: 12,
     fallan: TODOS.filter((k) => !k.startsWith('puertas/')),
     exacto: true
   },
   {
     nombre: 'ERROR un grupo nuevo para los servidores, pero marea-db-sg sigue con el 3306 desde marea-web-sg (E21)',
     o: { ...SIN_BONO, sgWebNuevo: true, dbSgSinCambiar: true },
-    obtenidos: 97,
+    obtenidos: 96,
     fallan: ['inventario/puerta', ...BONO],
     exacto: true,
     retro: { 'inventario/puerta': 'y tus servidores usan' }
@@ -300,7 +263,7 @@ export const CASOS = [
   {
     nombre: 'ERROR la base solo con el grupo default de marea-vpc (E22)',
     o: { ...SIN_BONO, soloDefaultEnBase: true },
-    obtenidos: 97,
+    obtenidos: 96,
     fallan: ['inventario/puerta', ...BONO],
     exacto: true,
     retro: { 'inventario/puerta': 'solo usa el grupo default' }
@@ -308,16 +271,18 @@ export const CASOS = [
 
   /* ============================== cuentas a medias (la retro sigue siendo diagnóstico) */
   {
-    nombre: 'A MEDIAS solo la plantilla, sin grupo de Auto Scaling ni la puerta corregida',
+    nombre: 'A MEDIAS el grupo recién creado en una sola zona, sin grupo de destino ni la puerta corregida',
     desde: 'inicial',
     cambiar: (e, d) => {
       const x = datosLab(d);
-      crearPlantillaLanzamiento(e, { nombre: x.plantilla, datos: { ami: 'al2023', tipo: 't3.micro', gruposSeguridad: [sgDe(e, d, x.sgWeb).id], userData: x.userData, perfilIam: x.rol } });
+      const vpc = e.vpcs.find((v) => !v.porDefecto && v.cidr === x.vpcCidr);
+      const publica = e.subredes.find((z) => z.vpcId === vpc.id && z.cidr === x.publicas[0]);
+      const plantilla = e.autoscaling.plantillas.find((z) => z.nombre === x.plantilla);
+      crearGrupoAutoScaling(e, { nombre: x.asg, plantillaId: plantilla.id, version: '$Default', subredes: [publica.id], gruposDestino: [], tipoSalud: 'EC2', gracia: 300, min: 2, deseado: 2, max: 2, politica: null });
     },
-    obtenidos: 8,
-    pasan: ['servidores/plantilla', 'servidores/rol'],
-    fallan: TODOS.filter((k) => !['servidores/plantilla', 'servidores/rol'].includes(k)),
+    obtenidos: 0,
+    fallan: TODOS,
     exacto: true,
-    retro: { 'puertas/web-solo-alb': 'marea-web-sg', 'servidores/asg': 'Todavía no hay un grupo de Auto Scaling' }
+    retro: { 'puertas/web-solo-alb': 'marea-web-sg', 'servidores/asg': 'solo tiene subredes en us-east-1a', 'servidores/conectado': 'no está conectado a ningún grupo de destino' }
   }
 ];

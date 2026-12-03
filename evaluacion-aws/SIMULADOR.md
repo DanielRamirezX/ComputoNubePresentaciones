@@ -922,7 +922,7 @@ sin la guía paso a paso de las prácticas.
 | id | lab | caso | dificultad |
 |---|---|---|---|
 | `simulacro-final-1` | `simulacro-final-1` | **Agroservicios El Surco atiende la temporada de siembra** (Ciudad Obregón). Cuenta casi vacía: un bucket heredado con el bloqueo público apagado y el tema de SNS de TI. 7 tareas (red 8, puertas 14, acceso 7, portal 28, pedidos 18, certificados 10, vigilancia 15) y un bono de 8 | algo difícil, 60 min: las tareas dicen la necesidad del negocio y nueve decisiones se deducen |
-| `simulacro-final-2` | `simulacro-final-2` | **Marea Alta recibe los pedidos de Cuaresma** (Ensenada). Cuenta a medio terminar: red, balanceador con su grupo de destino, tres grupos de seguridad (uno abierto de más), rol, DB subnet group y tema de SNS. 5 tareas (puertas 11, servidores 31, inventario 22, facturas 9, vigilancia 27) y un bono de 8 | fácil, 60 min: cada tarea nombra el servicio y la opción, nunca la ruta |
+| `simulacro-final-2` | `simulacro-final-2` | **Marea Alta recibe los pedidos de Cuaresma** (Ensenada). Cuenta a medio terminar: red, balanceador con su grupo de destino, tres grupos de seguridad (uno abierto de más), rol, launch template, DB subnet group y tema de SNS. 5 tareas (puertas 12, servidores 28, inventario 22, facturas 11, vigilancia 27) y un bono de 8. Ajustado el 1 de diciembre con el ritmo real del grupo (abajo) | fácil, 60 min: cada tarea nombra el servicio y la opción, nunca la ruta |
 
 Los dos comparten el mismo plano que el examen final (puertas encadenadas,
 cómputo que no se cae con balanceador y Auto Scaling, base MySQL Multi-AZ
@@ -939,7 +939,61 @@ típicos que pierden los puntos exactos); `npm run verificar` los corre.
 datos de alumnos). En el 1, un alumno preparado termina lo requerido en 39 a 45
 minutos y uno promedio completa cerca de dos tercios en la hora. En el 2, el
 preparado termina en 23 a 26 minutos y el promedio termina todo en 53 a 56. El
-dato real sale del comparativo del panel (`minutosMediana` y `enTiempo`).
+dato real sale del comparativo del panel (`minutosMediana` y `enTiempo`). **El
+modelo se quedó corto:** el grupo real va a poco más de la mitad de ese ritmo
+(ver lo que sigue).
+
+**Lo que se midió en el simulacro 1 (1 de diciembre de 2026) y el ajuste del
+simulacro 2.** El simulacro 1 se aplicó en clase y se revisó en vivo desde el
+panel (el detalle de cada alumno trae su bitácora con la hora de cada acción).
+Corte a los 60 a 83 minutos de cada quien:
+
+- De 13 registrados, 10 lo abrieron y 8 trabajaron en la consola (2 lo
+  abrieron y no hicieron ninguna acción). Entregaron 2: 49 % en 62 minutos y
+  43 % en 59. Los otros 6 seguían trabajando, pasados de la hora, con 8 a 67
+  puntos. **Promedio de los 8 que trabajaron: 40 de 100** (32 si se cuentan
+  los 2 que no hicieron nada). Nadie terminó en la hora.
+- **A dónde se fue el tiempo** (mediana, de la acción anterior a esta): la red
+  a mano, unos 20 minutos (solo 2 usaron «VPC and more»); los tres grupos de
+  seguridad, 5, y la mitad no logró el 80 solo desde el grupo del balanceador;
+  el rol, 5; la launch template, 7; el grupo de destino con el balanceador, 5
+  a 9; el grupo de Auto Scaling, 5 más lo que tarda en quedar sano.
+- **Hasta dónde llegaron:** todos trabajaron en el orden del enunciado. Solo 3
+  llegaron a la base y al bucket, 1 intentó la alarma (sin lograrla) y nadie
+  hizo el presupuesto. La launch template es lo que mejor sale (los 2 que
+  entregaron la tienen bien).
+- **El ritmo real:** unos 7.5 minutos por formulario (de 5.6 a 9, según el
+  alumno), con todo y leer, esperar y corregir. Es cerca de 1.8 veces el
+  «promedio» del modelo.
+
+Con ese ritmo, el simulacro 2 como estaba (corregir un grupo de seguridad,
+plantilla, grupo de Auto Scaling, base, bucket, alarma y presupuesto: unos 7
+formularios) le llevaba unos 52 minutos al alumno de en medio y más de 60 a la
+mitad más lenta. **El ajuste**, para que el promedio lo termine en la hora:
+
+- **La launch template `pedidos-plantilla` ya viene en la cuenta** (Amazon
+  Linux 2023, t3.micro, `marea-web-sg`, el rol y el script de cada alumno). La
+  tarea «servidores» es crear el grupo de Auto Scaling con ella. Ya no hay
+  puntos de plantilla ni de rol: si el alumno usa otra plantilla, lo que
+  cuenta es que la página salga por el balanceador. Se quitó esta pieza, y no
+  otra, porque es la que el grupo ya demostró en el simulacro 1; así el tiempo
+  alcanza para lo que nadie ha alcanzado a hacer (base, alarma y presupuesto),
+  que es el dato que falta para armar el final.
+- **La base ya no pide días de respaldo** (una opción escondida en «Additional
+  configuration»). Sigue pidiendo Multi-AZ, privada, su grupo de seguridad y
+  cifrado.
+- Puntos: puertas 12 (7 + 5), servidores 28 (7, 5, 4, 6, 6), inventario 22
+  (5, 6, 5, 4, 2), facturas 11 (4, 3, 4), vigilancia 27 (sin cambio).
+
+Quedan unos 6 formularios: unos 44 minutos para el alumno de en medio y unos
+53 para el más lento de los que trabajan. Si el simulacro 2 todavía sale
+pesado, las dos palancas que siguen son pasar el presupuesto al bono (unos 7
+minutos menos) y quitar de la cuenta inicial la VPC que trae toda cuenta, que
+es la que varios formularios eligen de entrada.
+
+**Para el final, con este dato:** en 60 minutos el grupo completa unos 8
+formularios chicos o 6 grandes. Un final justo trae la red hecha y pide 6 o 7
+piezas, no las 16 del simulacro 1.
 
 **Para rearmar el examen final con el promedio de los dos** (lo que dejó el
 diseño; el final actual, «Envíos Huasteca», no se tocó):

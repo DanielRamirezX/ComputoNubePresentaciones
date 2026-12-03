@@ -113,7 +113,10 @@ promedio de los dos) con su CSV (`api/docente/simulacros` y
 la temporada de siembra» (cuenta casi vacía, siete tareas que dicen la
 necesidad y dejan deducir la opción); el 2, «Marea Alta recibe los pedidos de
 Cuaresma» (cuenta a medio terminar, cinco tareas que nombran el servicio y la
-opción). Detalle en `SIMULADOR.md` §6.7.
+opción). El 1 de diciembre, con lo que se midió en el simulacro 1 (nadie lo
+terminó en la hora: promedio de 40 de 100), el 2 se aligeró: la launch
+template ya viene hecha y la base ya no pide días de respaldo. Detalle en
+`SIMULADOR.md` §6.7.
 
 **Los simulacros teóricos del examen final (1 de diciembre de 2026).** Dos
 ensayos de la parte teórica, cada uno con 8 casos de negocio y 40 preguntas de
