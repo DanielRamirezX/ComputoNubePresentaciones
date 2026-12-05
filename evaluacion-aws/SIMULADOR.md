@@ -497,8 +497,8 @@ pública y `src/rubricas/<id>.js` para la rúbrica. Cada uno se registra en
 | `evaluacion` | `simulacro-1`, `simulacro-2`, `bimestral` (los de octubre, sin cambios) | como hoy | ≤ 60 | 4 a 6 | como hoy |
 | `laboratorio` | `lab-s5`, `lab-s6`, `lab-s7` | **sí**, solo práctica | ≤ 55 | 4 a 7 (+ bono) | se entrega como evidencia; después, «Intentar de nuevo» |
 | `practica` | `practica-1` … `practica-5` | no: el docente la abre en clase | ≤ 100 | 5 a 9 (+ bono) | una entrega y luego reintentos; pistas generales; asistente opcional (10 preguntas) |
-| `simulacro` | `simulacro-final-1` (algo difícil), `simulacro-final-2` (fácil) | no: el docente lo abre en clase | ≤ 60, solo práctica | 4 a 8 (+ bono) | cuenta la primera entrega y luego reintentos; **sin pistas**, diagrama obligatorio, «Revisar mi avance» con retro de diagnóstico, `COMO` solo al entregar, asistente en modo guía (10 preguntas); ver §6.7 |
-| `teorico` | `simulacro-teorico-1` (algo difícil), `simulacro-teorico-2` (fácil) | no: el docente lo abre en clase | 50, solo teórica (8 casos × 5 preguntas) | — | cuenta la primera entrega y luego reintentos; van aparte de los prácticos (§6.8) |
+| `simulacro` | `simulacro-final-1` (algo difícil), `simulacro-final-2` (fácil) | **sí** desde el 4 de diciembre de 2026 (el docente lo puede cerrar en el panel) | ≤ 60, solo práctica | 4 a 8 (+ bono) | cuenta la primera entrega y luego reintentos; **sin pistas**, diagrama obligatorio, «Revisar mi avance» con retro de diagnóstico, `COMO` solo al entregar, asistente en modo guía (10 preguntas); ver §6.7 |
+| `teorico` | `simulacro-teorico-1` (algo difícil), `simulacro-teorico-2` (fácil) | **sí** desde el 4 de diciembre de 2026 (el docente lo puede cerrar en el panel) | 50, solo teórica (8 casos × 5 preguntas) | — | cuenta la primera entrega y luego reintentos; van aparte de los prácticos (§6.8) |
 | `final` | `final` | no | práctica ≤ 60 (la teórica se aplica fuera de la plataforma) | 5 a 8 (+ bono) | una entrega, sin reintentos, sin pistas, sin «Revisar mi avance» por omisión |
 
 ### 6.1 El apartado «Simulador AWS» (ruta `#/simulador` de evaluacion-aws)
@@ -1020,8 +1020,9 @@ diseño; el final actual, «Envíos Huasteca», no se tocó):
   'Simulacros del examen final', minutos: 60, tareas: [4, 8] }`.
 - Arranque: `teoria: null`, `pesos: { practica: 100 }`, `retro: 'completa'`,
   `autorrevision: true`, `reintentos: true` (cuenta la primera entrega; después
-  se repite para practicar), `abierta: {}` (cerrado hasta que el docente lo
-  abre), `asistente: true`, `preguntasAsistente: 10`, `fecha: null`,
+  se repite para practicar), `abierta: { practica: true }` (abierto de
+  arranque desde el 4 de diciembre de 2026, a pedido del docente; antes
+  arrancaba cerrado y un reinicio de Render lo cerraba), `asistente: true`, `preguntasAsistente: 10`, `fecha: null`,
   `fechaTexto: 'Antes del examen final'`.
 - Sus laboratorios son `public/labs/simulacro-final-N.js` y
   `src/rubricas/simulacro-final-N.js`.
@@ -1174,7 +1175,8 @@ en la plataforma**.
   'Simulacros teóricos del examen final', minutosTeoria: 50 }`.
 - Arranque: `lab: null`, `pesos: { teoria: 100 }`, `retro: 'completa'`,
   `reintentos: true` (cuenta la primera entrega; después se repite para
-  practicar), `abierta: {}` (cerrado hasta que el docente lo abre), `fecha:
+  practicar), `abierta: { teoria: true }` (abierto de arranque desde el 4 de
+  diciembre de 2026, a pedido del docente), `fecha:
   null`, `fechaTexto: 'Antes del examen final'`. No tienen laboratorio, así que
   no llevan asistente, diagrama ni «Revisar mi avance».
 - **Formato:** el que tendría la teórica del final: 8 casos de negocio con 5

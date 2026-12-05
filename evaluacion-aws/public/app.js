@@ -434,11 +434,11 @@ const NOMBRE_PARTE = { teoria: 'Parte teórica', practica: 'Parte práctica' };
 const TIPOS = {
   simulacro: {
     plural: 'Simulacros del examen final',
-    texto: 'Un ensayo del examen final en el simulador: 60 minutos para armar un caso completo. Cada tarea te dice el resultado que se necesita, no los pasos, y no hay pistas. Tu docente los abre en clase.'
+    texto: 'Un ensayo del examen final en el simulador: 60 minutos para armar un caso completo. Cada tarea te dice el resultado que se necesita, no los pasos, y no hay pistas.'
   },
   teorico: {
     plural: 'Simulacros teóricos del examen final',
-    texto: 'Un ensayo de la parte teórica del examen final: casos de negocio con preguntas de opción múltiple, como en el examen AWS Cloud Practitioner. Van aparte de los simulacros prácticos: tú decides por cuál empiezas. Tu docente los abre en clase.'
+    texto: 'Un ensayo de la parte teórica del examen final: casos de negocio con preguntas de opción múltiple, como en el examen AWS Cloud Practitioner. Van aparte de los simulacros prácticos: tú decides por cuál empiezas.'
   },
   laboratorio: {
     plural: 'Laboratorios de sesión',
@@ -2998,7 +2998,7 @@ async function vistaSimulador({ sinServidor = null } = {}) {
       ? `<div class="hoja">${icono('i-alerta')} <strong>No pude cargar tus laboratorios</strong> (${escapar(sinServidor.message)}). La consola libre sí funciona: vive en este equipo.</div>`
       : grupoTarjetas('simulacro', {
           titulo: 'Simulacros del examen final',
-          texto: 'Ensayos del examen final, de 60 minutos cada uno: armas un caso completo sabiendo qué resultado se necesita, pero sin los pasos ni pistas. Tu docente los abre en clase: mientras, ves el candado.'
+          texto: 'Ensayos del examen final, de 60 minutos cada uno: armas un caso completo sabiendo qué resultado se necesita, pero sin los pasos ni pistas.'
         }) +
         grupoTarjetas('laboratorio', {
           titulo: 'Laboratorios de sesión',

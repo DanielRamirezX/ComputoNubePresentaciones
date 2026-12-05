@@ -57,8 +57,8 @@ comporta:
 | `evaluacion` | `simulacro-1`, `simulacro-2`, `bimestral` | como en octubre | 60 | 4 a 6 | como en octubre |
 | `laboratorio` | `lab-s5`, `lab-s6`, `lab-s7` | **sí** (solo práctica) | 55 | 4 a 7 + bono | queda como evidencia; después, «Intentar de nuevo» |
 | `practica` | `practica-1` … `practica-5` | no: la abres en clase | 100 | 5 a 9 + bono | una entrega y luego intentos; asistente opcional (10 preguntas) |
-| `simulacro` | `simulacro-final-1`, `simulacro-final-2` | no: lo abres en clase | 60 (solo práctica) | 4 a 8 + bono | cuenta la primera entrega y luego intentos; sin pistas, con diagrama, «Revisar mi avance» y el asistente como guía (10 preguntas) |
-| `teorico` | `simulacro-teorico-1`, `simulacro-teorico-2` | no: lo abres en clase | 50 (solo teórica, 8 casos × 5) | — | cuenta la primera entrega y luego intentos; van aparte de los simulacros prácticos (el alumno decide por cuál empieza) |
+| `simulacro` | `simulacro-final-1`, `simulacro-final-2` | **sí** (lo puedes cerrar en el panel) | 60 (solo práctica) | 4 a 8 + bono | cuenta la primera entrega y luego intentos; sin pistas, con diagrama, «Revisar mi avance» y el asistente como guía (10 preguntas) |
+| `teorico` | `simulacro-teorico-1`, `simulacro-teorico-2` | **sí** (lo puedes cerrar en el panel) | 50 (solo teórica, 8 casos × 5) | — | cuenta la primera entrega y luego intentos; van aparte de los simulacros prácticos (el alumno decide por cuál empieza) |
 | `final` | `final` | no | práctica 60 (la teórica la aplicas por tu cuenta, fuera de la plataforma) | 5 a 8 + bono | una sola, sin intentos, sin «Revisar mi avance» y con solo la calificación al entregar (cámbialo a completa cuando todos terminen) |
 
 Mientras un laboratorio, una práctica o el banco del final no existan, su

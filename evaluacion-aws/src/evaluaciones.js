@@ -84,8 +84,9 @@ const SIMULACRO = {
   autorrevision: true,
   // Cuenta la primera entrega; después puede repetirlo para practicar.
   reintentos: true,
-  // Cerrado hasta que el docente lo abre en clase.
-  abierta: {},
+  // Abierto de arranque, aunque Render reinicie (4 de diciembre de 2026); el
+  // docente lo puede cerrar en el panel.
+  abierta: { practica: true },
   asistente: true,
   preguntasAsistente: 10,
   fecha: null,
@@ -104,8 +105,9 @@ const TEORICO = {
   autorrevision: false,
   // Cuenta la primera entrega; después puede repetirlo para practicar.
   reintentos: true,
-  // Cerrado hasta que el docente lo abre en clase.
-  abierta: {},
+  // Abierto de arranque, aunque Render reinicie (4 de diciembre de 2026); el
+  // docente lo puede cerrar en el panel.
+  abierta: { teoria: true },
   asistente: false,
   fecha: null,
   fechaTexto: 'Antes del examen final'
