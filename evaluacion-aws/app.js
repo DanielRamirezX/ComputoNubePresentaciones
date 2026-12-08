@@ -9,6 +9,7 @@ import { MAX_CARACTERES, MAX_PREGUNTAS, hayLlave, responder } from './src/asiste
 import { calificarCuenta, conComo, conRepaso, datosDe, hayRubrica } from './src/calificar.js';
 import { repasosDe } from './src/repaso.js';
 import { reporteHtml } from './src/reporte.js';
+import { diagramaReporte, tieneDiagrama } from './src/reporte-diagrama.js';
 import { EVALUACIONES, RETROS, TIPOS, combinada, evaluacionDe, sinGuia, tieneParte, tipoDe } from './src/evaluaciones.js';
 import { pct, resumen, resumirPractica, resumirSimulacros, resumirTeoria } from './src/estadisticas.js';
 import { crearFirmador } from './src/firma.js';
@@ -1174,6 +1175,37 @@ export function crearApp() {
     })
   );
 
+  /**
+   * El diagrama de arquitectura de un alumno para el reporte (8 de diciembre de
+   * 2026): el de la cuenta que entregó, con las marcas de su rúbrica. Si no
+   * entregó pero el servidor tiene una copia de su avance, el de esa copia, con
+   * la rúbrica pasada sobre ella como referencia (lo mismo que ve el docente en
+   * la pestaña «Arquitectura»). Null si el laboratorio no tiene diagrama.
+   */
+  function diagramaDelReporte(ev, a, entrega, resultado) {
+    if (!tieneDiagrama(ev.lab)) return null;
+    const deLaLista = { nombre: a.nombre, matricula: a.matricula };
+    try {
+      if (entrega) {
+        return diagramaReporte({ lab: ev.lab, datos: datosDe(entrega.identidad ?? deLaLista), cuenta: entrega.estado, tareas: resultado?.tareas ?? null, fuente: 'entrega' });
+      }
+      const copia = almacen.copiaDe(a, ev.id);
+      if (!copia?.estado) return null;
+      const identidad = copia.identidad ?? almacen.inicio(a, ev.id, 'practica')?.identidad ?? deLaLista;
+      let tareas = null;
+      if (hayRubrica(ev.lab)) {
+        try {
+          tareas = calificarCuenta(ev.lab, copia.estado, identidad).resultado.tareas;
+        } catch {
+          tareas = null;
+        }
+      }
+      return diagramaReporte({ lab: ev.lab, datos: datosDe(identidad), cuenta: copia.estado, tareas, fuente: 'copia', guardado: copia.hora });
+    } catch {
+      return null;
+    }
+  }
+
   // El reporte de evidencia (src/reporte.js): un HTML para imprimir o guardar
   // en PDF con todo lo que revisó la rúbrica de cada alumno. Del grupo, o de
   // un solo alumno con ?alumno=.
@@ -1201,14 +1233,16 @@ export function crearApp() {
         } catch {
           datos = null;
         }
+        const resultado = p ? resultadoPractica(ev, p, 'completa') : null;
         return {
           ...fila,
           teoria: fila.teoria && { ...fila.teoria, resultado: t ? resultadoTeoria(ev, t, 'completa') : null },
           practica: fila.practica && {
             ...fila.practica,
-            resultado: p ? resultadoPractica(ev, p, 'completa') : null,
+            resultado,
             datos,
-            conversacion: p ? conversacionPanel(a, ev, p) : []
+            conversacion: p ? conversacionPanel(a, ev, p) : [],
+            diagrama: diagramaDelReporte(ev, a, p, resultado)
           }
         };
       });

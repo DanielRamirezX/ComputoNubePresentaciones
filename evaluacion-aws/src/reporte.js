@@ -6,6 +6,11 @@
 //
 // No depende del panel ni de la plataforma: el HTML trae sus estilos y se
 // puede abrir sin conexión. Lo arma app.js con los datos del almacén.
+//
+// Si el laboratorio tiene diagrama de arquitectura, cada alumno lleva además
+// una hoja con el suyo (src/reporte-diagrama.js): al imprimir va horizontal.
+
+import { fallasDiagrama, resumenDiagrama, seccionDiagrama } from './reporte-diagrama.js';
 
 const esc = (v) =>
   String(v ?? '')
@@ -45,7 +50,11 @@ function tablaChecks(t) {
 function seccionPractica(p, maxPreguntas, fecha) {
   if (!p) return '';
   const r = p.resultado;
-  if (!r) return `<h3>Parte práctica</h3><p class="sin">Sin entrega${p.estado === 'en-curso' ? ` (la empezó a las ${esc(fecha(p.inicio))} y no entregó)` : ''}.</p>`;
+  if (!r) {
+    return `<h3>Parte práctica</h3><p class="sin">Sin entrega${p.estado === 'en-curso' ? ` (la empezó a las ${esc(fecha(p.inicio))} y no entregó)` : ''}.</p>${
+      p.diagrama ? `<p>En la hoja siguiente va el diagrama de su última copia guardada (${esc(resumenDiagrama(p.diagrama))}): es una referencia de lo que alcanzó a hacer, no una entrega.</p>${fallasDiagrama(p.diagrama)}` : ''
+    }`;
+  }
 
   const requeridas = r.tareas.filter((t) => !t.bono);
   const bonos = r.tareas.filter((t) => t.bono);
@@ -68,6 +77,7 @@ function seccionPractica(p, maxPreguntas, fecha) {
       ${bonos.length ? `<tr><th>Desglose</th><td>Lo requerido: ${decimal(base)} de 100 · bono opcional: +${decimal(bono)} de ${decimal(bonos.reduce((s, t) => s + t.puntos, 0))} posibles${base + bono > 100 ? ' (la calificación se queda en 100)' : ''}</td></tr>` : ''}
       <tr><th>Tareas completas</th><td>${requeridas.filter((t) => estadoTarea(t)[1] === 'bien').length} de ${requeridas.length}</td></tr>
       <tr><th>Puntos revisados cumplidos</th><td>${checks.filter((c) => c.ok).length} de ${checks.length} (sin contar el bono)</td></tr>
+      ${p.diagrama ? `<tr><th>Diagrama de arquitectura</th><td>${esc(resumenDiagrama(p.diagrama))}${p.diagrama.fallas.length ? ` · el tráfico se corta en ${p.diagrama.fallas.length === 1 ? 'un lugar' : `${p.diagrama.fallas.length} lugares`}` : ''} (en la hoja siguiente a sus tareas)</td></tr>` : ''}
       <tr><th>Folio</th><td class="mono">${esc(r.folio)}</td></tr>
       <tr><th>Inicio</th><td>${esc(fecha(r.inicio))}</td></tr>
       <tr><th>Entrega</th><td>${esc(fecha(r.fin))}${p.minutos ? ` (${p.minutos} min)` : ''}</td></tr>
@@ -75,6 +85,7 @@ function seccionPractica(p, maxPreguntas, fecha) {
       ${maxPreguntas ? `<tr><th>Asistente de IA</th><td>${preguntas} de ${maxPreguntas} preguntas usadas</td></tr>` : ''}
     </table>
     ${datos ? `<p class="datos"><b>Sus datos del laboratorio:</b> ${datos}</p>` : ''}
+    ${fallasDiagrama(p.diagrama)}
     <ol class="tareas">${r.tareas
       .map((t) => {
         const [estado, clase] = estadoTarea(t);
@@ -211,12 +222,31 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
   .chat--asistente div { color: #2b3a55; }
   .firmas { display: flex; gap: 32px; margin-top: 36px; flex-wrap: wrap; }
   .firmas div { flex: 1; min-width: 220px; border-top: 1px solid var(--tinta); padding-top: 4px; text-align: center; color: var(--sutil); }
+  .diagrama { border-top: 1px dashed var(--linea); margin-top: 28px; padding-top: 12px; }
+  .diagrama h3 { margin-top: 0; }
+  .diagrama__quien { font-weight: 400; }
+  .diagrama p { margin: 4px 0; }
+  .diagrama__leyenda { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+  .diagrama__leyenda span { display: inline-flex; gap: 5px; align-items: center; }
+  .diagrama__lienzo { border: 1px solid var(--linea); border-radius: 6px; padding: 6px; margin: 6px 0; overflow-x: auto; }
+  .diagrama__lienzo svg { width: 100%; height: auto; }
+  .diagrama__fallas { border-left: 4px solid var(--mal); background: var(--mal-f); padding: 6px 10px; margin: 8px 0; break-inside: avoid; }
+  .diagrama__fallas ol { margin: 4px 0 0; padding-left: 20px; }
+  .diagrama__estados { list-style: none; padding: 0; margin: 8px 0 0; }
+  .diagrama__estados li { margin: 3px 0; }
+  .diagrama__estados svg { vertical-align: -2px; }
+  .diagrama__x { color: var(--mal); font-weight: 600; }
   @media print {
     @page { size: letter; margin: 14mm 12mm; }
+    /* El diagrama es ancho: su hoja va horizontal, una por alumno. */
+    @page apaisada { size: letter landscape; margin: 10mm 12mm; }
     body { font-size: 11px; }
     main { max-width: none; padding: 0; }
     .barra { display: none; }
     .tabla-scroll { overflow: visible; }
+    .diagrama { page: apaisada; break-before: page; border-top: 0; margin-top: 0; padding-top: 0; }
+    .diagrama__lienzo { overflow: visible; }
+    .diagrama__lienzo svg { max-height: 147mm; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
@@ -226,8 +256,10 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
   <p class="sutil">${esc(materia)}</p>
   <h1>Reporte de evidencia · ${esc(ev.titulo)}</h1>
   <p>Aplicación: ${esc(ev.fechaTexto)} · Grupo: ${esc(grupo || 'todos')} · ${alumnos.length} alumno${alumnos.length === 1 ? '' : 's'} · ${entregaron} con entrega completa</p>
-  <p class="sutil">Generado: ${esc(fecha(generado))} · La calificación de la práctica la calcula una rúbrica automática sobre cómo quedó la cuenta de la consola simulada de cada alumno al entregar; cada punto que revisó aparece abajo con su resultado, sus puntos y su explicación.</p>
-  <div class="barra"><span>Para guardarlo como PDF, usa «Imprimir» y elige «Guardar como PDF». Cada alumno empieza en una hoja nueva.</span><button type="button" onclick="window.print()">Imprimir o guardar en PDF</button></div>
+  <p class="sutil">Generado: ${esc(fecha(generado))} · La calificación de la práctica la calcula una rúbrica automática sobre cómo quedó la cuenta de la consola simulada de cada alumno al entregar; cada punto que revisó aparece abajo con su resultado, sus puntos y su explicación.${
+    alumnos.some((a) => a.practica?.diagrama) ? ' Después de las tareas de cada alumno va el diagrama de arquitectura de su cuenta, con la marca de la rúbrica en cada pieza.' : ''
+  }</p>
+  <div class="barra"><span>Para guardarlo como PDF, usa «Imprimir» y elige «Guardar como PDF». Cada alumno empieza en una hoja nueva${alumnos.some((a) => a.practica?.diagrama) ? ' y su diagrama va en una hoja horizontal' : ''}.</span><button type="button" onclick="window.print()">Imprimir o guardar en PDF</button></div>
 
   <h2>Resumen</h2>
   <div class="tabla-scroll"><table>
@@ -249,7 +281,8 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
         ${partes.includes('teoria') ? seccionTeoria(a.teoria, fecha) : ''}
         ${partes.includes('practica') ? seccionPractica(a.practica, maxPreguntas, fecha) : ''}
         <div class="firmas"><div>Nombre y firma del docente</div><div>Nombre y firma del alumno</div></div>
-      </section>`
+      </section>
+      ${partes.includes('practica') && a.practica?.diagrama ? seccionDiagrama(a.practica.diagrama, { alumno: a, fecha }) : ''}`
     )
     .join('')}
 </main>

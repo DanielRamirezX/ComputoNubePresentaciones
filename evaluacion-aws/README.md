@@ -200,7 +200,13 @@ abre ese laboratorio con la tabla en vivo de siempre.
    Aun así, el CSV es tu respaldo. Descarga también el **reporte de evidencia**
    (o, desde «Ver», el de un solo alumno): un HTML para imprimir o guardar en
    PDF con cada punto que revisó la rúbrica, cumplido o no, con su
-   explicación, y la conversación con el asistente (`src/reporte.js`).
+   explicación, y la conversación con el asistente (`src/reporte.js`). En los
+   laboratorios con diagrama (prácticas, simulacros del final y examen final)
+   cada alumno lleva además **su diagrama de arquitectura** en una hoja
+   horizontal: la cuenta que entregó, con la marca de la rúbrica en cada pieza
+   (Listo, Le falta algo, Falta), lo que configuró y, en rojo, dónde se corta
+   el tráfico. Quien no entregó sale con el diagrama de su última copia
+   guardada, como referencia (`src/reporte-diagrama.js`).
 
 > En Render hay que definir `CLAVE_DOCENTE`. Con la clave por defecto
 > (`cambiame`), cualquiera podría entrar al panel y falsificar comprobantes.

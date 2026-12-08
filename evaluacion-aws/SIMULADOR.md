@@ -893,6 +893,17 @@ resalte la falla.
   y en el examen final (los tipos «sin guía», `sinGuia(ev)`) las fallas llegan
   sin `donde`; si el docente apaga la autorrevisión no hay revisión y por lo
   tanto no hay fallas.
+- **Reporte de evidencia** (8 de diciembre de 2026, pedido para el examen
+  final): `api/docente/reporte` agrega a cada alumno una hoja con su diagrama
+  (`src/reporte-diagrama.js`: `diagramaReporte` lo arma en el servidor con el
+  mismo `svgArquitectura` y `seccionDiagrama` lo escribe). Es la cuenta de su
+  entrega con las marcas de su rúbrica, los detalles de lo que configuró y las
+  fallas en rojo; el texto de las fallas va con sus tareas (`fallasDiagrama`).
+  Quien no entregó pero tiene copia sale con el diagrama de esa copia y la
+  rúbrica pasada sobre ella, dicho como referencia y no como calificación. Al
+  imprimir, la hoja va horizontal (`@page apaisada`) y el dibujo se limita a
+  147 mm de alto para que quepa con su leyenda y su lista en una sola hoja;
+  `src/verificar.js` lo prueba con una copia y con una entrega.
 - **Panel docente:** pestaña «Arquitectura» en el detalle del alumno: las
   fallas, el diagrama con las marcas de la rúbrica y lo configurado, y la ficha
   de cada pieza. Abre con la primera falla elegida.

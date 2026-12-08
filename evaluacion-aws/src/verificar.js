@@ -33,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { LABS } from '../public/labs/index.js';
-import { calificarCuenta } from './calificar.js';
+import { calificarCuenta, datosDe } from './calificar.js';
 import { ANCLAS, LECCIONES, ORIGEN_CATALOGO, catalogoDe, resolverRepaso } from './repaso.js';
 import { EVALUACIONES, TIPOS, tipoDe } from './evaluaciones.js';
 import { RUBRICAS } from './rubricas/index.js';
@@ -388,6 +388,35 @@ await (async () => {
     exigir(r.estado === 401, `api/docente/simulacros sin clave respondió ${r.estado} (debía ser 401)`);
     r = await pedir('GET', '/api/docente/simulacros.csv?grupo=PRUEBA', undefined, docente);
     exigir(r.estado === 200 && r.crudo.includes('promedio') && r.crudo.includes(alumno.nombre), `api/docente/simulacros.csv respondió ${r.estado}`);
+    // El reporte de evidencia lleva el diagrama de arquitectura de cada alumno
+    // (src/reporte-diagrama.js): el de su última copia mientras no entrega y el
+    // de la cuenta entregada después. Va al final, con otro alumno, para no
+    // mover lo que ya se revisó arriba.
+    const conDiagrama = EVALUACIONES.find((e) => e.lab && typeof LABS.get(e.lab)?.arquitectura === 'function' && e.abierta?.practica && RUBRICAS.get(e.lab)?.solucion);
+    if (!conDiagrama) falla('servidor: no hay un laboratorio abierto de arranque con diagrama para probar el reporte');
+    else {
+      const otro = { id: 'abcdef0123456789abcdef02', nombre: 'Prueba Diagrama', matricula: 'V0002', grupo: 'PRUEBA' };
+      const estado = JSON.parse(JSON.stringify(RUBRICAS.get(conDiagrama.lab).solucion(datosDe(otro))));
+      const reporte = `/api/docente/reporte?evaluacion=${conDiagrama.id}&alumno=${otro.id}`;
+      r = await pedir('POST', '/api/practica', { alumno: otro, evaluacion: conDiagrama.id });
+      exigir(r.estado === 200 && r.json?.estado === 'abierta', `api/practica de ${conDiagrama.id} no abrió para probar el diagrama del reporte (${r.estado} ${r.json?.estado ?? r.json?.error ?? ''})`);
+      r = await pedir('GET', reporte, undefined, docente);
+      exigir(r.estado === 200 && !r.crudo.includes('class="arq-svg"'), 'el reporte trae un diagrama de quien todavía no tiene ni copia ni entrega');
+      r = await pedir('POST', '/api/practica/guardar', { alumno: otro, evaluacion: conDiagrama.id, estado, rev: 1 });
+      exigir(r.estado === 200 && r.json?.guardado === true, `api/practica/guardar respondió ${r.estado} ${r.json?.error ?? ''}`);
+      r = await pedir('GET', reporte, undefined, docente);
+      exigir(r.estado === 200 && r.crudo.includes('class="arq-svg"') && r.crudo.includes('No entregó.'), 'el reporte no trae el diagrama de la última copia de quien no ha entregado');
+      r = await pedir('POST', '/api/practica/entregar', { alumno: otro, evaluacion: conDiagrama.id, estado });
+      exigir(r.estado === 201, `api/practica/entregar respondió ${r.estado} ${r.json?.error ?? ''}`);
+      r = await pedir('GET', reporte, undefined, docente);
+      const listas = r.crudo.match(/(\d+) de (\d+) piezas listas/);
+      exigir(
+        r.estado === 200 && r.crudo.includes('class="arq-svg"') && r.crudo.includes('La cuenta tal como la entregó') && listas && listas[1] === listas[2],
+        `el reporte de ${conDiagrama.id} no trae el diagrama de la entrega con todas sus piezas listas (${listas?.[0] ?? 'sin diagrama'})`
+      );
+      r = await pedir('GET', `/api/docente/reporte?evaluacion=${conDiagrama.id}&grupo=PRUEBA`, undefined, docente);
+      exigir(r.estado === 200 && r.crudo.split('class="arq-svg"').length === 2, 'el reporte del grupo debe traer un solo diagrama: el del alumno que tiene cuenta');
+    }
     if (!fallos) bien(`El servidor atiende al alumno y al panel en las ${EVALUACIONES.length} evaluaciones (también las que siguen en preparación)`);
   } catch (e) {
     falla(`servidor: la prueba de humo tronó: ${e.stack ?? e}`);
