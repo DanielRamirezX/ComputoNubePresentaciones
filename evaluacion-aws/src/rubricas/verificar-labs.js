@@ -79,7 +79,7 @@ import { LABS } from '../../public/labs/index.js';
 import { datosLab as datos1 } from '../../public/labs/simulacro-1.js';
 import { datosLab as datos2 } from '../../public/labs/simulacro-2.js';
 import { datosLab as datosB } from '../../public/labs/bimestral.js';
-import { EVALUACIONES, TIPOS, tipoDe } from '../evaluaciones.js';
+import { EVALUACIONES, TIPOS, sinGuia, tipoDe } from '../evaluaciones.js';
 import { RUBRICAS } from './index.js';
 
 export const ALUMNOS = [
@@ -371,7 +371,8 @@ const ESCENARIOS = { 'simulacro-1': [construir1, CASOS_1], 'simulacro-2': [const
 // importar este (la carga es con await: se quedaría esperando a sí mismo).
 const problemasEscenarios = [];
 const FORMA_CASO = new Set(['nombre', 'desde', 'o', 'cambiar', 'obtenidos', 'minimo', 'maximo', 'fallan', 'exacto', 'pasan', 'retro']);
-for (const lab of new Set(EVALUACIONES.filter((ev) => tipoDe(ev) === 'simulacro' && ev.lab).map((ev) => ev.lab))) {
+// El examen final sigue las mismas reglas (sinGuia de src/evaluaciones.js).
+for (const lab of new Set(EVALUACIONES.filter((ev) => sinGuia(ev) && ev.lab).map((ev) => ev.lab))) {
   const archivo = new URL(`./escenarios/${lab}.js`, import.meta.url);
   if (!existsSync(archivo)) continue;
   const donde = `src/rubricas/escenarios/${lab}.js`;
@@ -844,11 +845,12 @@ export function verificarLabs({ registrar = () => {} } = {}) {
       continue;
     }
     const tipoId = tipoDe(EVALUACIONES.find((ev) => ev.lab === id));
+    const sinGuiaLab = sinGuia(EVALUACIONES.find((ev) => ev.lab === id)); // simulacro o examen final
     const tipo = TIPOS[tipoId];
     const [minTareas, maxTareas] = tipo.tareas;
     if (!(LAB.minutos > 0 && LAB.minutos <= tipo.minutos)) problemas.push(`${id}: dura ${LAB.minutos} minutos (máximo ${tipo.minutos})`);
     if (!LAB.titulo || !LAB.historia) problemas.push(`${id}: falta título o historia`);
-    if (tipoId === 'simulacro') {
+    if (sinGuiaLab) {
       let fuente = null;
       try {
         fuente = readFileSync(new URL(`./${id}.js`, import.meta.url), 'utf8');
@@ -918,8 +920,8 @@ export function verificarLabs({ registrar = () => {} } = {}) {
             const sobran = [...m].filter(([k, c]) => !c.ok && !caso.fallan.includes(k)).map(([k, c]) => `${k}: ${c.retro}`);
             if (sobran.length) problemas.push(`${etiqueta}: fallan también checks que no están en «fallan»: ${sobran.join(' | ')}`);
           }
-          if (tipoId === 'simulacro') {
-            // Las cuentas a medias de un simulacro: la retro es diagnóstico, nunca receta (SIMULADOR.md §6.7).
+          if (sinGuiaLab) {
+            // Las cuentas a medias de un simulacro (o del examen final): la retro es diagnóstico, nunca receta (SIMULADOR.md §6.7).
             for (const [k, c] of m) {
               for (const campo of ['texto', 'retro']) {
                 const receta = recetaEn(c[campo]);

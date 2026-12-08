@@ -477,6 +477,7 @@ function describeParte(ev, n) {
     return `${t?.casos ? `${t.casos} casos de negocio con ${t.preguntas} preguntas` : 'Casos de negocio con preguntas'} de opción múltiple · ${ev.minutos?.teoria ?? 50} minutos`;
   }
   if (tipoDe(ev) === 'simulacro') return `Un ensayo del examen final en la consola de AWS simulada · máximo ${ev.minutos?.practica ?? 60} minutos, sin pistas`;
+  if (tipoDe(ev) === 'final') return `Un caso nuevo en la consola de AWS simulada · máximo ${ev.minutos?.practica ?? 60} minutos, sin pistas`;
   return `Un laboratorio en la consola de AWS simulada · máximo ${ev.minutos?.practica ?? 60} minutos`;
 }
 
@@ -1419,13 +1420,16 @@ function instruccionesPractica(ev, LAB, labs) {
   // Un simulacro del examen final es un ensayo sin guía paso a paso: lo dice
   // primero, y el asistente y «Revisar mi avance» se explican a su manera.
   const simulacro = tipoDe(ev) === 'simulacro';
+  // El examen final sigue las mismas reglas «sin guía» (7 de diciembre de 2026).
+  const final = tipoDe(ev) === 'final';
+  const sinGuia = simulacro || final;
   // La explicación de cómo se resolvía cada punto (y dónde repasarlo) solo
   // llega al entregar con la retroalimentación completa.
   const renglonRevisar =
-    simulacro && ev.retro === 'completa'
+    sinGuia && ev.retro === 'completa'
       ? '<li>Con <strong>«Revisar mi avance»</strong> ves qué llevas bien y qué te falta, sin entregar. La explicación de <strong>cómo se resolvía</strong> cada punto, y dónde repasarlo, te llega al entregar.</li>'
       : '<li>Con <strong>«Revisar mi avance»</strong> ves qué llevas bien y qué te falta, sin entregar.</li>';
-  const renglonAsistente = simulacro
+  const renglonAsistente = sinGuia
     ? '<li>Si te atoras, pregúntale al <strong>asistente</strong>: es un <strong>guía</strong>. Te ayuda a entender qué pide la tarea y a razonar qué concepto aplica, pero <strong>no te dice cómo se hace ni te da la respuesta</strong>. Tu docente puede leer la conversación.</li>'
     : '<li>Si te atoras, pregúntale al <strong>asistente</strong>: te ayuda a encontrar dónde está el problema, pero <strong>no te da la respuesta</strong>. Tu docente puede leer la conversación.</li>';
   app.innerHTML = `
@@ -1436,6 +1440,7 @@ function instruccionesPractica(ev, LAB, labs) {
       ${movil ? `<p class="aviso-suave">${icono('i-alerta')}<span>Se recomienda hacer el laboratorio en una <strong>computadora</strong>: la consola necesita espacio. Puedes intentarlo en el teléfono, pero será incómodo.</span></p>` : ''}
       <ul class="reglas hoja">
         ${simulacro ? '<li class="reglas__ensayo">Este es un <strong>ensayo del examen final</strong>. Cada tarea te dice el <strong>resultado</strong> que se necesita, <strong>no los pasos</strong>, y no hay pistas «¿Dónde se hace?»: tú decides cómo armarlo con lo que aprendiste en el curso.</li>' : ''}
+        ${final ? '<li class="reglas__ensayo">Este es el <strong>examen final</strong>. Cada tarea te dice el <strong>resultado</strong> que se necesita, <strong>no los pasos</strong>, y no hay pistas «¿Dónde se hace?»: tú decides cómo armarlo con lo que aprendiste en el curso, como en los simulacros.</li>' : ''}
         <li>Vas a trabajar en una <strong>consola de AWS simulada</strong>: se ve y se usa como la real, pero no cuesta nada y no necesita internet.</li>
         <li>Junto a la consola tienes el <strong>caso</strong>, tus <strong>tareas</strong> con sus puntos y <strong>tus datos</strong> (tu sufijo, tu IP…). Son distintos a los de tu vecino.</li>
         ${typeof LAB.arquitectura === 'function' ? '<li>Con el botón <strong>«Arquitectura»</strong> ves el diagrama de lo que vas a montar y qué llevas.</li>' : ''}
@@ -1591,7 +1596,9 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
   // Un simulacro del examen final no trae pistas «¿Dónde se hace?» (aunque el
   // laboratorio las trajera por error) y su asistente es un guía.
   const simulacro = tipoDe(ev) === 'simulacro';
-  const conPistas = Boolean(LAB.pistas) && !simulacro;
+  // En el examen final el asistente también es un guía (como en los simulacros).
+  const sinGuia = simulacro || tipoDe(ev) === 'final';
+  const conPistas = Boolean(LAB.pistas) && !sinGuia;
   let pestana = 'tareas';
   let revision = null; // el último «Revisar mi avance» (con la `rev` de la cuenta que se revisó)
 
@@ -1670,15 +1677,15 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
             <section role="tabpanel" id="tp-avance" aria-labelledby="tab-avance" data-panel="avance"></section>
             <section role="tabpanel" id="tp-asistente" aria-labelledby="tab-asistente" data-panel="asistente" class="asistente">
               <p class="asistente__aviso">${
-                simulacro
-                  ? 'En este simulacro el asistente es un <strong>guía</strong>: te ayuda a entender <strong>qué</strong> pide la tarea y a razonar qué concepto la resuelve, pero <strong>no te dice cómo se hace ni te da la respuesta</strong>. Cuéntale en qué tarea vas y qué intentaste. Tu docente puede leer esta conversación.'
+                sinGuia
+                  ? `En este ${simulacro ? 'simulacro' : 'examen'} el asistente es un <strong>guía</strong>: te ayuda a entender <strong>qué</strong> pide la tarea y a razonar qué concepto la resuelve, pero <strong>no te dice cómo se hace ni te da la respuesta</strong>. Cuéntale en qué tarea vas y qué intentaste. Tu docente puede leer esta conversación.`
                   : 'Pregúntale como le preguntarías a un compañero con experiencia. Ve cómo va tu cuenta y te ayuda a encontrar <strong>dónde</strong> estás atorado, pero <strong>no te da la respuesta</strong>. Tu docente puede leer esta conversación.'
               }</p>
               <ol class="asistente__mensajes" id="asistente-mensajes" aria-live="polite"></ol>
               <form class="asistente__forma" id="asistente-forma">
                 <label class="solo-lectores" for="asistente-texto">Tu pregunta para el asistente</label>
                 <textarea id="asistente-texto" rows="3" maxlength="600" placeholder="${
-                  simulacro
+                  sinGuia
                     ? 'Ej.: No entiendo qué me pide la tarea 3 cuando dice que la base “siga funcionando si se cae una zona”.'
                     : 'Ej.: Ya conecté el Internet Gateway pero la página sigue sin abrir. ¿Qué más reviso?'
                 }"></textarea>

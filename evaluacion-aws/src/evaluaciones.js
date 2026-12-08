@@ -26,7 +26,10 @@
 //                   evaluaciones aparte de los simulacros prácticos: el alumno
 //                   decide por cuál empieza. Ver SIMULADOR.md §6.8.
 //   'final'       — el examen final. En la plataforma solo vive su parte
-//                   práctica: la teórica la aplica el docente por su cuenta.
+//                   práctica: la teórica la aplica el docente por su cuenta
+//                   (en Blackboard, con el banco de evaluacion-aws/blackboard).
+//                   Desde el 7 de diciembre de 2026 sigue el plano y las reglas
+//                   «sin guía» del simulacro final 2 (ver sinGuia y §6.7).
 
 /**
  * Lo que cambia según el tipo. `minutos` y `tareas` (requeridas, sin contar el
@@ -321,6 +324,13 @@ export const EVALUACIONES = [
   // la teórica del final por su cuenta, fuera de la plataforma (como en el
   // bimestral). El banco src/teoria/final.js se conserva en el repositorio,
   // pero ninguna evaluación lo usa: el servidor no lo sirve.
+  //
+  // El 7 de diciembre de 2026 el docente pidió «el examen final similar al
+  // simulador 2»: el caso se rearmó sobre el plano del simulacro final 2
+  // (public/labs/final.js) y se aplica en sus mismas condiciones: sin pistas,
+  // con el diagrama, con «Revisar mi avance» como diagnóstico sin receta y con
+  // el asistente como guía (5 preguntas, como en el bimestral). El docente
+  // apaga lo que no quiera en su panel antes de abrirlo.
 
   {
     id: 'final',
@@ -328,17 +338,17 @@ export const EVALUACIONES = [
     titulo: 'Examen final · parte práctica',
     fecha: null,
     fechaTexto: 'Al cierre del curso',
-    resumen: 'La parte práctica del examen final: un caso nuevo en el simulador, en 60 minutos. La teórica la aplica tu docente por su cuenta.',
+    resumen: 'La parte práctica del examen final: un caso nuevo en el simulador, parecido al segundo simulacro, en 60 minutos y sin pistas paso a paso. La teórica la aplica tu docente por su cuenta.',
     teoria: null,
     lab: 'final',
     pesos: { practica: 100 },
     // Solo la calificación al entregar: así nadie comparte las respuestas con
     // quien todavía no presenta. El docente la cambia a «completa» al final.
     retro: 'calificacion',
-    autorrevision: false,
+    autorrevision: true,
     reintentos: false,
     abierta: {},
-    asistente: false,
+    asistente: true,
     preguntasAsistente: 5
   }
 ];
@@ -350,6 +360,15 @@ export const evaluacionDe = (id) => POR_ID.get(String(id ?? '')) ?? null;
 
 /** El tipo de una evaluación ('evaluacion' si no dice o dice algo que no existe). */
 export const tipoDe = (ev) => (Object.hasOwn(TIPOS, ev?.tipo ?? '') ? ev.tipo : 'evaluacion');
+
+/**
+ * Los tipos «sin guía paso a paso» (SIMULADOR.md §6.7): los simulacros del
+ * examen final y el examen final mismo. En ellos «Revisar mi avance» es un
+ * diagnóstico sin receta ni enlaces de repaso, el asistente es un guía y cómo
+ * se resolvía cada punto (COMO) solo se ve al entregar con la retro completa.
+ */
+export const TIPOS_SIN_GUIA = ['simulacro', 'final'];
+export const sinGuia = (ev) => TIPOS_SIN_GUIA.includes(tipoDe(ev));
 
 /** Lo que vale para el tipo de esa evaluación (topes de minutos y de tareas). */
 export const reglasTipo = (ev) => TIPOS[tipoDe(ev)];

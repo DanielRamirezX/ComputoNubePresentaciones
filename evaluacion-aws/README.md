@@ -59,7 +59,7 @@ comporta:
 | `practica` | `practica-1` … `practica-5` | no: la abres en clase | 100 | 5 a 9 + bono | una entrega y luego intentos; asistente opcional (10 preguntas) |
 | `simulacro` | `simulacro-final-1`, `simulacro-final-2` | **sí** (lo puedes cerrar en el panel) | 60 (solo práctica) | 4 a 8 + bono | cuenta la primera entrega y luego intentos; sin pistas, con diagrama, «Revisar mi avance» y el asistente como guía (10 preguntas) |
 | `teorico` | `simulacro-teorico-1`, `simulacro-teorico-2` | **sí** (lo puedes cerrar en el panel) | 50 (solo teórica, 8 casos × 5) | — | cuenta la primera entrega y luego intentos; van aparte de los simulacros prácticos (el alumno decide por cuál empieza) |
-| `final` | `final` | no | práctica 60 (la teórica la aplicas por tu cuenta, fuera de la plataforma) | 5 a 8 + bono | una sola, sin intentos, sin «Revisar mi avance» y con solo la calificación al entregar (cámbialo a completa cuando todos terminen) |
+| `final` | `final` | no: lo abres el día del examen | práctica 60 (la teórica la aplicas en Blackboard, fuera de la plataforma) | 5 a 8 + bono | una sola, sin intentos; como el simulacro 2: sin pistas, con diagrama, «Revisar mi avance» y el asistente como guía (5 preguntas); al entregar, solo la calificación (cámbiala a completa cuando todos terminen) |
 
 Mientras un laboratorio, una práctica o el banco del final no existan, su
 tarjeta dice **«En preparación»**: nadie lo puede abrir por accidente y nada
@@ -88,8 +88,8 @@ barra del laboratorio trae el botón **«Arquitectura»** (con un contador, p. e
 `7/23`): abre un modal con el diagrama de lo que el alumno debe montar, marcado
 pieza por pieza con *Falta* / *Hecho, sin revisar* y, si «Revisar mi avance»
 está prendido, *Le falta algo* (con los puntos de la rúbrica que fallan) o
-*Listo*. Con la autorrevisión apagada (así arranca el final) solo marca lo que
-ya existe en la cuenta y lo dice. Cada diagrama es `LAB.arquitectura(datos)` en
+*Listo*. Con la autorrevisión apagada (la puedes apagar en el final) solo marca
+lo que ya existe en la cuenta y lo dice. Cada diagrama es `LAB.arquitectura(datos)` en
 `public/labs/<id>.js`; el núcleo que lo valida y lo dibuja es
 `public/arquitectura.js` y el modal, `public/arquitectura-modal.js`. Un
 laboratorio sin diagrama no muestra el botón. El contrato completo está en
@@ -127,6 +127,27 @@ calificación combinada. Al elegir uno en el panel sale su propio comparativo,
 «Los dos simulacros teóricos, lado a lado». **La teórica del examen final no
 está en la plataforma:** la aplicas por tu cuenta, y la evaluación `final`
 quedó solo con su parte práctica. Detalle en `SIMULADOR.md` §6.8.
+
+**El examen final (rearmado el 7 de diciembre de 2026).** La parte práctica
+(`final`) es «Envíos Huasteca rastrea sus paquetes en diciembre», armada sobre
+el plano del **simulacro final 2**: un proveedor dejó la mudanza a medias (red,
+balanceador, grupos de seguridad, rol, plantilla y tema de SNS ya existen) y
+el alumno la termina en 60 minutos con cinco tareas y un bono: cerrar las
+puertas que quedaron abiertas (12), los servidores con Auto Scaling (28), la
+base de las guías (22), el bucket de evidencias (11), la alarma y el
+presupuesto (27) y, de bono, el escalado por CPU (8). Va en las mismas
+condiciones del simulacro 2 (sin pistas, con diagrama, «Revisar mi avance» que
+diagnostica sin dar la receta y el asistente como guía, con 5 preguntas), pero
+con **una sola entrega** y solo la calificación al entregar. Arranca cerrado:
+lo abres en el panel el día del examen, y ahí mismo puedes apagar «Revisar mi
+avance» o el asistente. Cada despliegue en Render lo vuelve a cerrar.
+
+**La teórica del final va en Blackboard.** `blackboard/` trae el banco listo
+para importar: `Banco_Examen_Final_Teorico_Computo_en_la_Nube_QTI.zip` (QTI
+2.1, 40 preguntas de opción múltiple al estilo CLF-C02, cada una con el
+contexto de su caso y su retroalimentación) y su clave,
+`clave-banco-teorico-final.md`. Sale de `src/teoria/final.js` con
+`python -I blackboard/generar-qti-final.py`. Detalle en `SIMULADOR.md` §6.9.
 
 En el panel, el selector agrupa por tipo y trae **«Resumen del simulador»**:
 todos los laboratorios, prácticas y el final en una tabla (abierto o cerrado,

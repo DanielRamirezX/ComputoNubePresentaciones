@@ -325,7 +325,13 @@ function pintarControl() {
                 ? 'cómo se resolvía cada punto, y dónde repasarlo, aparece al entregar.'
                 : 'con «Solo calificación» el alumno no ve cómo se resolvía cada punto al entregar.'
             } Cuenta la primera entrega.</p>`
-          : ''
+          : tipoDe(ev) === 'final'
+            ? `<p class="control__nota"><strong>Examen final</strong>, armado como el simulacro final 2: una cuenta a medio terminar, 5 tareas y un bono, sin pistas «¿Dónde se hace?». Si dejas prendidos «Revisar mi avance» y el asistente, funcionan como en los simulacros: diagnóstico sin receta y guía que no dice cómo se hace. ${
+                ev.retro === 'completa'
+                  ? 'Con «Completa», cada alumno ve al entregar cómo se resolvía cada punto.'
+                  : 'Con «Solo calificación» nadie ve cómo se resolvía cada punto; cámbiala a «Completa» cuando todos hayan presentado.'
+              } Una sola entrega, sin reintentos. Un cambio subido al servidor lo vuelve a cerrar: ábrelo aquí el día del examen.</p>`
+            : ''
     }
     <div class="control__partes">${ev.partes.map(parte).join('')}</div>
     <div class="control__ajustes">
@@ -346,7 +352,7 @@ function pintarControl() {
           <button type="button" data-auto="false" data-foco="auto-no" aria-pressed="${!ev.autorrevision}">No</button>
         </div>
         <p class="ajuste__ayuda">Con «Sí», el alumno ve qué lleva bien y qué le falta antes de entregar.${
-          tipoDe(ev) === 'simulacro' ? ' En un simulacro es solo el diagnóstico: no le dice cómo se hace.' : ''
+          tipoDe(ev) === 'simulacro' ? ' En un simulacro es solo el diagnóstico: no le dice cómo se hace.' : tipoDe(ev) === 'final' ? ' En el examen final es solo el diagnóstico: no le dice cómo se hace.' : ''
         }</p>
       </div>
       <div class="ajuste">
@@ -356,7 +362,7 @@ function pintarControl() {
           <button type="button" data-asistente="false" data-foco="asis-no" aria-pressed="${!ev.asistente}">No</button>
         </div>
         <p class="ajuste__ayuda">Con «Sí», cada alumno puede hacerle hasta ${ev.maxPreguntasAsistente} preguntas a un asistente que ve su cuenta y ${
-          tipoDe(ev) === 'simulacro' ? 'solo lo guía: le ayuda a entender qué pide la tarea, sin decirle cómo se hace ni qué valores poner' : 'lo orienta sin darle la respuesta'
+          ['simulacro', 'final'].includes(tipoDe(ev)) ? 'solo lo guía: le ayuda a entender qué pide la tarea, sin decirle cómo se hace ni qué valores poner' : 'lo orienta sin darle la respuesta'
         }. Lees cada conversación en «Ver».${
           ev.asistenteListo ? '' : ' <strong>Falta la llave ANTHROPIC_API_KEY en el servidor: aunque esté en «Sí», los alumnos no lo ven.</strong>'
         }</p>

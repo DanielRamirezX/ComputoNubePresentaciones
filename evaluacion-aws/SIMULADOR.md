@@ -499,7 +499,7 @@ pública y `src/rubricas/<id>.js` para la rúbrica. Cada uno se registra en
 | `practica` | `practica-1` … `practica-5` | no: el docente la abre en clase | ≤ 100 | 5 a 9 (+ bono) | una entrega y luego reintentos; pistas generales; asistente opcional (10 preguntas) |
 | `simulacro` | `simulacro-final-1` (algo difícil), `simulacro-final-2` (fácil) | **sí** desde el 4 de diciembre de 2026 (el docente lo puede cerrar en el panel) | ≤ 60, solo práctica | 4 a 8 (+ bono) | cuenta la primera entrega y luego reintentos; **sin pistas**, diagrama obligatorio, «Revisar mi avance» con retro de diagnóstico, `COMO` solo al entregar, asistente en modo guía (10 preguntas); ver §6.7 |
 | `teorico` | `simulacro-teorico-1` (algo difícil), `simulacro-teorico-2` (fácil) | **sí** desde el 4 de diciembre de 2026 (el docente lo puede cerrar en el panel) | 50, solo teórica (8 casos × 5 preguntas) | — | cuenta la primera entrega y luego reintentos; van aparte de los prácticos (§6.8) |
-| `final` | `final` | no | práctica ≤ 60 (la teórica se aplica fuera de la plataforma) | 5 a 8 (+ bono) | una entrega, sin reintentos, sin pistas, sin «Revisar mi avance» por omisión |
+| `final` | `final` | no: el docente lo abre el día del examen | práctica ≤ 60 (la teórica se aplica en Blackboard, fuera de la plataforma) | 5 a 8 (+ bono) | una entrega, sin reintentos; desde el 7 de diciembre de 2026 va en las condiciones del simulacro 2: **sin pistas**, diagrama obligatorio, «Revisar mi avance» con retro de diagnóstico y asistente en modo guía (5 preguntas); al entregar, solo la calificación; ver §6.9 |
 
 ### 6.1 El apartado «Simulador AWS» (ruta `#/simulador` de evaluacion-aws)
 
@@ -617,9 +617,10 @@ El **examen final** tiene dos partes, pero en la plataforma solo vive una
   (`teoria: null`); el banco `src/teoria/final.js` (8 casos × 5 preguntas, 50
   minutos) se conserva en el repositorio y se sigue verificando, pero ninguna
   evaluación lo usa y el servidor no lo sirve. Para ensayarla están los
-  simulacros teóricos (§6.8).
-- **Práctica:** un caso integrador nuevo de 60 minutos, distinto a los cinco
-  anteriores (`final`, «Examen final · parte práctica»).
+  simulacros teóricos (§6.8). Ese banco es el que el docente carga en
+  Blackboard: `blackboard/generar-qti-final.py` lo exporta a QTI 2.1 (§6.9).
+- **Práctica:** un caso de 60 minutos armado sobre el plano del simulacro
+  final 2 (`final`, «Examen final · parte práctica»; §6.9).
 
 ### 6.5 El avance en un archivo (10 de noviembre de 2026)
 
@@ -751,9 +752,10 @@ flecha sin `id` usa `` `${de}>${a}` ``; una pieza decorativa da `null`):
 `revision` es lo que responde `api/practica/revisar` (`{ tareas: [{ id, puntos,
 obtenidos, checks: [{ id, ok, texto, retro }] }] }`). Solo existe si el docente
 tiene prendido «Revisar mi avance»: el modal la pide al abrirse cuando la
-cuenta cambió desde la última, y nunca pinta una revisión vieja. En el **examen
-final** (autorrevisión apagada) el diagrama solo distingue `falta` de `creado`
-y lo dice: «creado» no significa «correcto». Una flecha sin `hecho` se enciende
+cuenta cambió desde la última, y nunca pinta una revisión vieja. Con la
+autorrevisión apagada (el docente la puede apagar en el **examen final**, que
+desde el 7 de diciembre de 2026 arranca con ella prendida) el diagrama solo
+distingue `falta` de `creado` y lo dice: «creado» no significa «correcto». Una flecha sin `hecho` se enciende
 cuando sus dos extremos ya no están en `falta`. El estado nunca se comunica solo
 con color: cada uno lleva su marca (✓, !, •, contorno punteado).
 
@@ -888,16 +890,16 @@ resalte la falla.
   primera oración y un botón que elige la pieza; la ficha de la pieza da el
   detalle completo, dónde se ve en la consola y «Lo que configuraste». El botón
   «Ver lo que configuraste» cambia los detalles del diagrama. En un simulacro
-  las fallas llegan sin `donde`; en el examen final (sin autorrevisión) no hay
-  revisión y por lo tanto no hay fallas.
+  y en el examen final (los tipos «sin guía», `sinGuia(ev)`) las fallas llegan
+  sin `donde`; si el docente apaga la autorrevisión no hay revisión y por lo
+  tanto no hay fallas.
 - **Panel docente:** pestaña «Arquitectura» en el detalle del alumno: las
   fallas, el diagrama con las marcas de la rúbrica y lo configurado, y la ficha
   de cada pieza. Abre con la primera falla elegida.
 - **Asistente** (`src/asistente.js`): el diagnóstico privado trae
-  `<fallas_detectadas>`. Fuera del simulacro le pide ser explícito: el recurso
-  por su nombre, qué tiene mal y dónde se ve (en el final, solo el recurso y el
-  sentido del tráfico); en el simulacro, ubicar la pieza sin decir qué cambiar
-  ni dónde. Además no inventa causas que el diagnóstico no respalda y sabe que
+  `<fallas_detectadas>`. Fuera de los tipos «sin guía» le pide ser explícito:
+  el recurso por su nombre, qué tiene mal y dónde se ve; en el simulacro y en
+  el examen final, ubicar la pieza sin decir qué cambiar ni dónde. Además no inventa causas que el diagnóstico no respalda y sabe que
   aquí el User data instala aunque la instancia no tenga IP pública ni NAT.
 - **Retro:** practica-1, lab-s6 y simulacro-final-2 usan `causaDestinos` cuando
   los destinos no quedan sanos.
@@ -996,7 +998,9 @@ formularios chicos o 6 grandes. Un final justo trae la red hecha y pide 6 o 7
 piezas, no las 16 del simulacro 1.
 
 **Para rearmar el examen final con el promedio de los dos** (lo que dejó el
-diseño; el final actual, «Envíos Huasteca», no se tocó):
+diseño el 24 de noviembre. «El final actual» de esta lista es la primera
+versión de «Envíos Huasteca», la de la cuenta vacía y 8 tareas; el 7 de
+diciembre de 2026 se rearmó siguiendo estas notas, ver §6.9):
 
 - Con el mismo modelo, el final actual pide unos 34 minutos de operaciones a un
   alumno preparado (el simulacro 1 pide unos 30 y el 2 unos 16) y un alumno
@@ -1204,6 +1208,72 @@ mismo que al del final (deben exportar `REGLAS` con 8 casos × 5 preguntas y 50
 minutos); `src/verificar.js` falla si un `teorico` trae laboratorio o le falta
 banco, o si `final` vuelve a traer `teoria`, y prueba el comparativo teórico en
 la prueba de humo.
+
+### 6.9 El examen final, rearmado sobre el simulacro 2 (7 de diciembre de 2026)
+
+**Lo que pidió el docente:** «a partir del simulador 2 del examen final,
+genérame ahora sí el examen final similar al simulador 2», y un banco de
+preguntas para el final teórico en la plantilla QTI de Blackboard, en `.zip`.
+
+**La parte práctica (`final`).** El caso sigue siendo **Envíos Huasteca
+rastrea sus paquetes en diciembre**, pero ya no es la cuenta vacía de 8 tareas
+(§6.7 explica por qué pesaba el doble que el simulacro difícil): ahora es el
+mismo plano del simulacro final 2, con otra empresa, otros nombres y otros
+valores por alumno.
+
+- **Cuenta inicial:** un proveedor dejó la mudanza a medias. Ya existen
+  `huasteca-vpc` (2 subredes públicas y 2 privadas), el balanceador
+  `rastreo-alb` con su grupo de destino `rastreo-tg`, los grupos de seguridad
+  `rastreo-alb-sg`, `rastreo-web-sg` (con el 80 y el 22 abiertos a
+  `0.0.0.0/0`) y `rastreo-db-sg`, el rol `rastreo-ec2-rol`, la plantilla
+  `rastreo-plantilla`, el grupo de subredes `huasteca-db-subnets` y el tema de
+  SNS `alertas-rastreo` con el correo de TI confirmado.
+- **Tareas y puntos** (los del simulacro 2): `puertas` 12 (cerrar lo que el
+  proveedor dejó abierto), `servidores` 28 (Auto Scaling en dos zonas detrás
+  del balanceador), `guias` 22 (RDS MySQL Multi-AZ, privada y cifrada),
+  `evidencias` 11 (bucket privado y con versiones), `vigilancia` 27 (alarma de
+  CPU al tema de SNS y presupuesto mensual con alerta) y el bono `escala` 8
+  (escalado por CPU). Unos 6 formularios, lo que el grupo sí termina en 60
+  minutos (§6.7, «El dato real»).
+- **Valores por alumno** (`datosLab`): umbral de la alarma (65 a 80), monto y
+  porcentaje del presupuesto, objetivo de CPU del bono, texto de la página y
+  sufijo del bucket. Dos alumnos vecinos no comparten respuestas.
+- **Condiciones: las del simulacro 2.** `TIPOS_SIN_GUIA = ['simulacro',
+  'final']` y `sinGuia(ev)` en `src/evaluaciones.js` deciden todo lo que antes
+  preguntaba `tipoDe(ev) === 'simulacro'`: sin pistas, diagrama obligatorio,
+  «Revisar mi avance» devuelve diagnóstico sin receta ni `repaso`, las fallas
+  llegan sin `donde`, `COMO` solo se ve al entregar con retro completa y el
+  asistente trabaja en modo guía (`GUIA.final` en `src/asistente.js`).
+  `verificar-labs.js` le aplica `revisarSimulacro` y carga sus 33 escenarios
+  (`src/rubricas/escenarios/final.js`).
+- **Arranque** (`EVALUACIONES` → `final`): cerrado, `reintentos: false`,
+  `retro: 'calificacion'`, `autorrevision: true`, `asistente: true`,
+  `preguntasAsistente: 5` (como en el bimestral). El docente puede apagar la
+  autorrevisión o el asistente en el panel y pasa la retro a «completa» cuando
+  todos entregaron.
+- **Ojo con Render:** cada despliegue reinicia el servicio y deja el final
+  cerrado y con los valores de arranque. El docente lo abre desde el panel el
+  día del examen; lo que cambie ahí no sobrevive a otro despliegue.
+
+**La parte teórica (Blackboard).** `blackboard/generar-qti-final.py` lee
+`src/teoria/final.js` con node y arma
+`blackboard/Banco_Examen_Final_Teorico_Computo_en_la_Nube_QTI.zip` (QTI 2.1,
+40 preguntas de opción múltiple) y `blackboard/clave-banco-teorico-final.md`.
+
+- La estructura calca las plantillas del docente (`imsmanifest.xml`,
+  `qti21/question_bank00001.xml` y un `qti21/assessmentItemNNNNN.xml` por
+  pregunta, `title="Pregunta N"`, `shuffle="false"`, retro «Correcto. …» /
+  «Incorrecto. …»).
+- En la plataforma las preguntas van agrupadas por caso; en Blackboard cada
+  una viaja sola, así que lleva como primer párrafo el contexto de su caso
+  (`CONTEXTO` en el generador; `EXTRA` agrega lo que una pregunta suelta
+  necesita).
+- La clave va balanceada (10 por letra) y las opciones no se barajan en el
+  archivo; el orden aleatorio se activa en el examen de Blackboard.
+- En Blackboard: *Bancos de preguntas → Importar paquete QTI 2.1*; después el
+  examen toma las preguntas del banco y ahí se fijan los puntos de cada una.
+- Si cambia `src/teoria/final.js`, se vuelve a correr
+  `python -I blackboard/generar-qti-final.py`.
 
 ## 7. Verificación
 

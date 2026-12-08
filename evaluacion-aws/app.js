@@ -9,7 +9,7 @@ import { MAX_CARACTERES, MAX_PREGUNTAS, hayLlave, responder } from './src/asiste
 import { calificarCuenta, conComo, conRepaso, datosDe, hayRubrica } from './src/calificar.js';
 import { repasosDe } from './src/repaso.js';
 import { reporteHtml } from './src/reporte.js';
-import { EVALUACIONES, RETROS, TIPOS, combinada, evaluacionDe, tieneParte, tipoDe } from './src/evaluaciones.js';
+import { EVALUACIONES, RETROS, TIPOS, combinada, evaluacionDe, sinGuia, tieneParte, tipoDe } from './src/evaluaciones.js';
 import { pct, resumen, resumirPractica, resumirSimulacros, resumirTeoria } from './src/estadisticas.js';
 import { crearFirmador } from './src/firma.js';
 import { crearEnrutador, enviarDescarga, enviarJson, fallo, leerJson, servirArchivos } from './src/servidor.js';
@@ -215,19 +215,20 @@ export function crearApp() {
   // ------------------------------------------------------------ la práctica
 
   /**
-   * En un simulacro del examen final (SIMULADOR.md §6.7), a medio ensayo los
+   * En un simulacro del examen final y en el examen final mismo (los tipos
+   * «sin guía», `sinGuia` de src/evaluaciones.js; SIMULADOR.md §6.7), a medio ensayo los
    * puntos no llevan `repaso`: sus enlaces llevan a los pasos de los
    * laboratorios de la Ruta, que son justo la guía paso a paso que el
    * simulacro quita. Se ven al entregar (o al terminar un intento), con COMO.
    */
   const sinRepaso = (tareas) =>
     (tareas ?? []).map((t) => (Array.isArray(t?.checks) ? { ...t, checks: t.checks.map(({ repaso: _repaso, ...c }) => c) } : t));
-  const aMedioSimulacro = (ev, r) => (tipoDe(ev) === 'simulacro' ? { ...r, tareas: sinRepaso(r.tareas) } : r);
+  const aMedioSimulacro = (ev, r) => (sinGuia(ev) ? { ...r, tareas: sinRepaso(r.tareas) } : r);
   // Dónde se corta el tráfico (public/consola/fallas.js), para que «Revisar mi
   // avance» y el diagrama lo señalen. En un simulacro va sin `donde` (en qué
   // parte de la consola se ve): ahí la retro es diagnóstico, sin receta.
   const fallasParaAlumno = (ev, cuenta) =>
-    buscarFallas(cuenta).map(({ id, tipo, titulo, detalle, donde, recursos }) => (tipoDe(ev) === 'simulacro' ? { id, tipo, titulo, detalle, recursos } : { id, tipo, titulo, detalle, donde, recursos }));
+    buscarFallas(cuenta).map(({ id, tipo, titulo, detalle, donde, recursos }) => (sinGuia(ev) ? { id, tipo, titulo, detalle, recursos } : { id, tipo, titulo, detalle, donde, recursos }));
 
   /**
    * Lo que ve el alumno de su práctica. Con la retro completa, cada punto dice
@@ -239,7 +240,7 @@ export function crearApp() {
   function resultadoPractica(ev, e, retro, { como = true } = {}) {
     const porcentaje = pct(e.obtenidos, e.total);
     const completas = () => {
-      if (!como && tipoDe(ev) === 'simulacro') return sinRepaso(e.tareas);
+      if (!como && sinGuia(ev)) return sinRepaso(e.tareas);
       const conRepasos = conRepaso(ev.lab, { tareas: e.tareas ?? [] });
       return (como ? conComo(ev.lab, conRepasos) : conRepasos).tareas;
     };
