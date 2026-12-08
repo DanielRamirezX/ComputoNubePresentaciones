@@ -142,12 +142,13 @@ con **una sola entrega** y solo la calificación al entregar. Arranca cerrado:
 lo abres en el panel el día del examen, y ahí mismo puedes apagar «Revisar mi
 avance» o el asistente. Cada despliegue en Render lo vuelve a cerrar.
 
-**La teórica del final va en Blackboard.** `blackboard/` trae el banco listo
-para importar: `Banco_Examen_Final_Teorico_Computo_en_la_Nube_QTI.zip` (QTI
-2.1, 40 preguntas de opción múltiple al estilo CLF-C02, cada una con el
-contexto de su caso y su retroalimentación) y su clave,
-`clave-banco-teorico-final.md`. Sale de `src/teoria/final.js` con
-`python -I blackboard/generar-qti-final.py`. Detalle en `SIMULADOR.md` §6.9.
+**La teórica del final va en Blackboard.** El banco listo para importar
+(`Banco_Examen_Final_Teorico_Computo_en_la_Nube_QTI.zip`: QTI 2.1, 40
+preguntas de opción múltiple al estilo CLF-C02, cada una con el contexto de su
+caso y su retroalimentación), su clave y el generador
+(`generar-qti-final.py`) viven en `blackboard/`, una carpeta **local**: no se
+sube al repositorio (`.gitignore` la deja fuera) y solo está en el equipo del
+docente. Detalle en `SIMULADOR.md` §6.9.
 
 En el panel, el selector agrupa por tipo y trae **«Resumen del simulador»**:
 todos los laboratorios, prácticas y el final en una tabla (abierto o cerrado,

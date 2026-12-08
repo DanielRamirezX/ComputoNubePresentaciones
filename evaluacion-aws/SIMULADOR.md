@@ -618,7 +618,7 @@ El **examen final** tiene dos partes, pero en la plataforma solo vive una
   minutos) se conserva en el repositorio y se sigue verificando, pero ninguna
   evaluación lo usa y el servidor no lo sirve. Para ensayarla están los
   simulacros teóricos (§6.8). Ese banco es el que el docente carga en
-  Blackboard: `blackboard/generar-qti-final.py` lo exporta a QTI 2.1 (§6.9).
+  Blackboard: un generador local lo exporta a QTI 2.1 (§6.9).
 - **Práctica:** un caso de 60 minutos armado sobre el plano del simulacro
   final 2 (`final`, «Examen final · parte práctica»; §6.9).
 
@@ -1259,6 +1259,12 @@ valores por alumno.
 `src/teoria/final.js` con node y arma
 `blackboard/Banco_Examen_Final_Teorico_Computo_en_la_Nube_QTI.zip` (QTI 2.1,
 40 preguntas de opción múltiple) y `blackboard/clave-banco-teorico-final.md`.
+
+**La carpeta `blackboard/` es local.** El docente decidió (8 de diciembre de
+2026) no subirla: el repositorio es público y trae los bancos con su clave
+(también el de octubre, de las sesiones 1 a 4). El `.gitignore` de la raíz la
+excluye; vive solo en el equipo del docente, generador incluido, así que se
+respalda aparte. No se agrega al repositorio sin que él lo pida.
 
 - La estructura calca las plantillas del docente (`imsmanifest.xml`,
   `qti21/question_bank00001.xml` y un `qti21/assessmentItemNNNNN.xml` por

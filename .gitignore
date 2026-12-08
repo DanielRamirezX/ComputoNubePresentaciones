@@ -9,3 +9,7 @@ data/
 
 # Carpeta basura que crea alguna herramienta de Windows
 %SystemDrive%/
+
+# Bancos y claves para Blackboard: se quedan en el equipo del docente
+# (este repositorio es público)
+evaluacion-aws/blackboard/
