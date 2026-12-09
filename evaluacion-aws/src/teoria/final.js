@@ -16,6 +16,18 @@
 // parecido) porque son los que más pregunta el CLF-C02. La
 // respuesta correcta y la retroalimentación viven solo en el servidor.
 //
+// En Blackboard el docente sortea 25 de las 40 (aviso del 8 de diciembre de
+// 2026), así que cada pregunta debe sostenerse sola: ni el enunciado ni las
+// opciones de una deben delatar la respuesta de otra (nada de nombrar en un
+// enunciado el servicio que otra pregunta pide, ni de glosar en una opción el
+// concepto que otra pregunta define).
+//
+// Nivel: el del simulacro teórico 2 (reconocer el servicio o el concepto por
+// lo que hace), porque el grupo viene bajo en los simulacros. Ese mismo día el
+// docente pidió no dejarlo difícil y se suavizaron las preguntas de deducción
+// más pesadas (c1p2, c2p3, c4p5, c6p3, c7p4 y c8p3): nada de comparar dos
+// opciones que cumplen, ni de saberse números de regla o de puerto.
+//
 // `repaso` apunta a la lámina de la Ruta donde se explica el tema (catálogo en
 // src/repaso.js). Los temas que la Ruta no vio en las sesiones 1 a 7 apuntan a
 // su lección de las prácticas (s10-examen, s11-examen, s13-examen) o a
@@ -153,8 +165,8 @@ export const PREGUNTAS = [
         retro: 'Retire es dar de baja lo que ya no sirve. El sistema de reservas es el corazón de la agencia: hay que moverlo, no apagarlo.'
       },
       {
-        texto: 'Repurchase: cambiarlos por un software SaaS',
-        retro: 'Repurchase es dejar tu sistema y pasarte a un producto como servicio (SaaS). Cambiaría la forma de trabajar y no sería “tal como están”.'
+        texto: 'Retain: dejarlos en la bodega por un tiempo más',
+        retro: 'Retain es dejar el sistema donde está, por ahora. La renta de la bodega se vence: quedarse no es opción.'
       }
     ],
     correcta: 0
@@ -173,11 +185,11 @@ export const PREGUNTAS = [
         retro: 'DataSync copia archivos y carpetas entre tu almacenamiento y AWS. No traduce una base Oracle a PostgreSQL ni la mantiene sincronizada mientras se usa.'
       },
       {
-        texto: 'Amazon Athena para leer la base desde S3',
-        retro: 'Athena consulta con SQL archivos guardados en S3; no migra una base en uso ni convierte su esquema.'
+        texto: 'Amazon ElastiCache para acelerar las consultas durante la mudanza',
+        retro: 'ElastiCache es una caché en memoria que acelera lecturas; no mueve la base ni la cambia de Oracle a PostgreSQL.'
       },
       {
-        texto: 'AWS DMS, con la conversión de esquemas (SCT)',
+        texto: 'AWS Database Migration Service (DMS), con conversión de esquemas',
         retro: '¡Correcto! DMS (Database Migration Service) copia los datos mientras la base de origen sigue funcionando y, como el motor cambia (Oracle → PostgreSQL), la conversión de esquemas (SCT) traduce las tablas y el código. Base que cambia de motor → DMS + SCT.'
       },
       {
@@ -336,7 +348,7 @@ export const PREGUNTAS = [
     sesion: 6,
     concepto: 'Desacoplar con Amazon SQS',
     repaso: 's6-serverless/2',
-    texto: 'Cuando llegan miles de pedidos juntos, el sistema de cobro se satura y algunos pedidos se pierden. ¿Qué evita que se pierdan, sin agrandar el cobro al tamaño del pico?',
+    texto: 'Cuando llegan miles de pedidos juntos, el sistema de cobro se satura y algunos pedidos se pierden. ¿Qué los guarda en espera hasta que el cobro pueda atenderlos, para que ninguno se pierda?',
     opciones: [
       {
         texto: 'Un tema de Amazon SNS que avise a cada cliente que reintente',
@@ -648,7 +660,7 @@ export const PREGUNTAS = [
     sesion: 6,
     concepto: 'Servicios administrados: menos trabajo pesado',
     repaso: 's6-serverless/1',
-    texto: 'Con Lambda y DynamoDB, los 5 desarrolladores ya no instalan parches, ni compran servidores, ni calculan cuántos necesitan. ¿Qué beneficio de la nube describe mejor eso?',
+    texto: 'Con Lambda, los 5 desarrolladores ya no instalan parches, ni compran servidores, ni calculan cuántos necesitan. ¿Qué beneficio de la nube describe mejor eso?',
     opciones: [
       {
         texto: 'Tener control total del hardware donde corre su código',
@@ -660,7 +672,7 @@ export const PREGUNTAS = [
       },
       {
         texto: 'Pagar una tarifa fija y conocida cada mes, pase lo que pase',
-        retro: 'Con Lambda y DynamoDB bajo demanda pagas por uso: la factura sube y baja con los pedidos. No es una tarifa fija.'
+        retro: 'Con Lambda pagas por uso: la factura sube y baja con los pedidos. No es una tarifa fija.'
       },
       {
         texto: 'Garantizar que nunca habrá fallas',
@@ -674,25 +686,25 @@ export const PREGUNTAS = [
     caso: 'c4',
     tema: 'Facturación, precios y soporte',
     sesion: 6,
-    concepto: 'Cómo cobra AWS Lambda: duración según la memoria',
+    concepto: 'Cómo cobra AWS Lambda: peticiones y duración',
     repaso: 's6-serverless/1',
-    texto: 'El mes pasado la factura de Lambda subió aunque Antojo Ya recibió los mismos pedidos. Un desarrollador le había subido la memoria a las funciones de 128 MB a 1 GB. ¿Por qué subió el costo?',
+    texto: 'El director financiero pregunta cómo cobra AWS Lambda antes de aprobar el presupuesto. ¿Qué le contestan?',
     opciones: [
       {
-        texto: 'Porque Lambda cobra una tarifa fija por cada función que existe',
+        texto: 'Una tarifa fija cada mes por cada función que exista, se use o no',
         retro: 'Lambda no cobra por existir: cobra por petición y por duración. Una función que no se ejecuta no cuesta.'
       },
       {
-        texto: 'Porque ahora AWS le cobra los servidores que usa por debajo',
-        retro: 'Los servidores de Lambda los administra AWS: no los ves ni los pagas directamente.'
+        texto: 'Por cada hora que sus servidores pasan encendidos, como en EC2',
+        retro: 'Así cobra EC2. En Lambda los servidores los administra AWS: no los ves ni los pagas por hora; solo pagas cuando tu código corre.'
       },
       {
-        texto: 'Porque la capa gratuita de Lambda se acaba al cambiar la memoria',
-        retro: 'La capa gratuita (1 millón de peticiones y 400 000 GB-segundo al mes) no se pierde por cambiar la memoria; solo se gasta más rápido.'
+        texto: 'Un pago por adelantado al año, según cuántos usuarios tenga la app',
+        retro: 'Lambda no pide pagos por adelantado ni cobra por usuario: es pago por uso.'
       },
       {
-        texto: 'Porque el precio por milisegundo depende de la memoria asignada',
-        retro: '¡Exacto! Lambda cobra por petición y por duración, y cada milisegundo cuesta más cuanta más memoria le asignas. Con ocho veces más memoria, cada ejecución puede costar más aunque los pedidos sean los mismos.'
+        texto: 'Por cada petición y por el tiempo que tarda en correr el código',
+        retro: '¡Exacto! Lambda cobra por petición y por duración (cada milisegundo cuesta según la memoria que le asignas). Si nadie pide nada, no pagas nada. Dato extra: la capa gratuita incluye 1 millón de peticiones al mes.'
       }
     ],
     correcta: 3
@@ -902,24 +914,24 @@ export const PREGUNTAS = [
     caso: 'c6',
     tema: 'Seguridad y cumplimiento',
     sesion: 3,
-    concepto: 'Orden de las reglas de una Network ACL',
+    concepto: 'Network ACL: negar una IP en toda la subred',
     repaso: 's2-servicios/3',
-    texto: 'Ya agregaron en la Network ACL de la subred una regla número 200 que niega la IP extraña, pero el escaneo sigue. Antes está la regla 100, que permite todo el tráfico de entrada. ¿Qué cambian?',
+    texto: 'Quieren bloquear esa dirección IP para toda la subred de una sola vez. ¿Dónde ponen la regla que la niega?',
     opciones: [
       {
-        texto: 'Mover esa regla de denegación al grupo de seguridad de cada servidor',
-        retro: 'Los grupos de seguridad solo tienen reglas que permiten: ahí no se puede negar una IP.'
+        texto: 'En el grupo de seguridad de cada uno de los servidores',
+        retro: 'Los grupos de seguridad solo tienen reglas que permiten: ahí no se puede negar una IP. Y habría que repetirlo servidor por servidor.'
       },
       {
-        texto: 'Darle a la regla de denegación un número menor que 100',
-        retro: '¡Correcto! La NACL revisa sus reglas en orden, del número más bajo al más alto, y aplica la primera que coincide. Si la 100 deja pasar todo, la 200 nunca se evalúa.'
+        texto: 'En la Network ACL de la subred',
+        retro: '¡Correcto! La Network ACL (NACL) protege a la subred completa y sí acepta reglas de denegación. Dato extra: revisa sus reglas en orden, del número más bajo al más alto, así que la que niega debe ir antes de la que permite todo.'
       },
       {
-        texto: 'Una alarma de CloudWatch sobre esa IP',
+        texto: 'En una alarma de CloudWatch sobre esa IP',
         retro: 'Una alarma avisa cuando una métrica pasa un umbral; no bloquea tráfico.'
       },
       {
-        texto: 'Quitar la ruta a internet de la tabla de rutas de la subred',
+        texto: 'En la tabla de rutas de la subred, quitando la salida a internet',
         retro: 'La tabla de rutas decide hacia dónde sale el tráfico, no quién puede entrar. Y cortaría también a todos los clientes legítimos.'
       }
     ],
@@ -1074,7 +1086,7 @@ export const PREGUNTAS = [
     sesion: 7,
     concepto: 'Plan de soporte con TAM',
     repaso: 's7-soporte/1',
-    texto: 'Si la app de reservas se cae, necesitan respuesta de AWS en menos de 15 minutos y un Technical Account Manager (TAM) que conozca su arquitectura. ¿Cuál es el plan de soporte más barato que lo cumple?',
+    texto: 'Si la app de reservas se cae, necesitan respuesta de AWS en menos de 15 minutos y un Technical Account Manager (TAM) asignado que conozca su arquitectura. ¿Qué plan de soporte se los da?',
     opciones: [
       {
         texto: 'Basic Support',
@@ -1085,8 +1097,8 @@ export const PREGUNTAS = [
         retro: 'Business Support+ da expertos 24/7 con respuesta en menos de 30 minutos si tu sistema cae, pero no llega a 15 minutos ni incluye un TAM.'
       },
       {
-        texto: 'Unified Operations',
-        retro: 'Unified Operations sí lo cumple (responde en 5 minutos), pero cuesta desde 50,000 dólares al mes: no es el más barato que cumple.'
+        texto: 'El AWS Health Dashboard',
+        retro: 'El Health Dashboard avisa de fallas y mantenimientos de AWS que tocan tus recursos; no es un plan de soporte ni te asigna a nadie.'
       },
       {
         texto: 'Enterprise Support',
@@ -1188,18 +1200,18 @@ export const PREGUNTAS = [
     sesion: 3,
     concepto: 'Un grupo de seguridad como origen',
     repaso: 's2-servicios/3',
-    texto: 'La base solo debe aceptar conexiones de los servidores web, aunque estos cambien de IP. ¿Cómo se configura el grupo de seguridad de la base?',
+    texto: 'La base solo debe aceptar conexiones de los servidores web, aunque estos cambien de IP. ¿Qué regla le ponen al grupo de seguridad de la base?',
     opciones: [
       {
-        texto: 'Permitir el 3306 con origen en el grupo de seguridad web',
+        texto: 'Permitir MySQL (3306) solo desde el grupo de seguridad web',
         retro: '¡Correcto! Un grupo de seguridad puede usar otro grupo como origen: entra cualquier instancia que tenga el grupo de los web, cambie o no su IP. 3306 es el puerto de MySQL.'
       },
       {
-        texto: 'Permitir el puerto 3306 desde 0.0.0.0/0',
+        texto: 'Permitir MySQL (3306) desde cualquier dirección (0.0.0.0/0)',
         retro: 'Abriría la base a cualquier dirección. Aunque esté en una subred privada, es lo contrario del mínimo privilegio.'
       },
       {
-        texto: 'Permitir el puerto 22 desde la IP de cada servidor web',
+        texto: 'Permitir SSH (22) desde la IP que hoy tiene cada servidor web',
         retro: 'El 22 es SSH, no MySQL; y las IP de los servidores cambian, así que habría que corregir la regla cada vez.'
       },
       {
