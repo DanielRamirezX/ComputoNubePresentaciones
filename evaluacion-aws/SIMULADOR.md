@@ -904,6 +904,23 @@ resalte la falla.
   imprimir, la hoja va horizontal (`@page apaisada`) y el dibujo se limita a
   147 mm de alto para que quepa con su leyenda y su lista en una sola hoja;
   `src/verificar.js` lo prueba con una copia y con una entrega.
+- **Minutos extra y avisos de posible copia** (8 de diciembre de 2026, para el
+  examen final): `almacen.config` trae `minutosExtra` (0 a 120, en
+  `configurarEvaluacion`, también desde el tablero como texto); llega al
+  alumno en `api/practica`, `api/teoria`, `api/practica/guardar` y
+  `api/estado`, y `reloj(…, extra)` lo suma cada segundo. Las salidas de la
+  pestaña: `vigilarSalidas` (public/app.js, solo en los tipos `evaluacion`,
+  `simulacro`, `teorico` y `final`, nunca en un intento) manda `salio` /
+  `volvio` a `api/salida` con sendBeacon; el servidor pone la hora, descarta
+  las de menos de 2 s y las escribe como mucho cada 3 s (`guardarPronto`). El
+  selector de archivos (`eligiendoArchivo`) y el foco dentro del iframe del
+  navegador simulado no cuentan. `src/integridad.js` busca en cada cuenta el
+  sufijo, la matrícula, la IP de casa y el número de cuenta de los demás
+  alumnos (por palabra completa: datos de 6 caracteres o más y, si son puros
+  dígitos, de 7 o más); el panel lo recalcula como mucho cada 30 s por alumno.
+  Las salidas y lo hallado viajan en la entrega y su comprobante. El reporte
+  lleva ambos y la bitácora. `src/verificar.js` exige que ninguna solución de
+  laboratorio dispare un aviso falso y prueba el recorrido en el servidor.
 - **Panel docente:** pestaña «Arquitectura» en el detalle del alumno: las
   fallas, el diagrama con las marcas de la rúbrica y lo configurado, y la ficha
   de cada pieza. Abre con la primera falla elegida.

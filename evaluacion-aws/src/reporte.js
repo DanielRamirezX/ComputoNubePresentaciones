@@ -9,6 +9,10 @@
 //
 // Si el laboratorio tiene diagrama de arquitectura, cada alumno lleva además
 // una hoja con el suyo (src/reporte-diagrama.js): al imprimir va horizontal.
+//
+// Desde el 8 de diciembre de 2026 cada parte lleva también sus avisos de
+// integridad (salidas de la pestaña y datos de otro alumno en su cuenta, ver
+// src/integridad.js) y la práctica, la bitácora completa de su consola.
 
 import { fallasDiagrama, resumenDiagrama, seccionDiagrama } from './reporte-diagrama.js';
 
@@ -31,6 +35,70 @@ function estadoTarea(t) {
 
 const repasoTexto = (lista) => (lista ?? []).map((r) => `Sesión ${r.sesion} · ${r.leccion}${r.parte ? ` › ${r.parte}` : ''}`).join(' · ');
 
+/** «45 s», «3 min 05 s». */
+function duracion(ms) {
+  const s = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+}
+
+/**
+ * Los avisos de integridad de una parte (8 de diciembre de 2026): cuándo salió
+ * de la pestaña y, en la práctica, si en su cuenta aparecen datos de otro
+ * alumno. Son indicios para revisar, no pruebas.
+ */
+function seccionAvisos({ salidas, otros = null }, hora) {
+  const lista = Array.isArray(salidas) ? salidas : [];
+  const conTiempo = lista.filter((s) => s.volvio);
+  const total = conTiempo.reduce((s, x) => s + (Number(x.ms) || 0), 0);
+  const mayor = conTiempo.reduce((m, x) => Math.max(m, Number(x.ms) || 0), 0);
+  const deOtros = Array.isArray(otros) ? otros : null;
+  return `
+    <h4>Avisos de integridad</h4>
+    <p class="sutil">Indicios para revisar, no pruebas. Una salida de la pestaña puede ser inocente (un aviso del sistema, abrir el archivo de su avance); varias largas, o los datos de un compañero en su cuenta, merecen una plática.</p>
+    ${
+      deOtros
+        ? deOtros.length
+          ? `<p><b>Datos de otro alumno en su cuenta:</b></p>
+            <table class="compacta"><thead><tr><th>De quién</th><th>Qué dato</th><th>Dónde aparece</th></tr></thead><tbody>${deOtros
+              .map(
+                (x) => `<tr class="fila--mal"><td>${esc(x.nombre)}${x.matricula ? ` · <span class="mono">${esc(x.matricula)}</span>` : ''} · ${esc(x.grupo)}</td><td>${esc(x.que)}: <span class="mono">${esc(x.valor)}</span>${x.veces > 1 ? ` (${x.veces} veces)` : ''}</td><td>${(x.lugares ?? [])
+                  .map((l) => `<div><span class="mono">${esc(l.ruta)}</span> → ${esc(l.texto)}</div>`)
+                  .join('')}</td></tr>`
+              )
+              .join('')}</tbody></table>`
+          : '<p><b>Datos de otro alumno en su cuenta:</b> ninguno (se buscaron el sufijo, la matrícula, la IP de casa y el número de cuenta de cada alumno registrado).</p>'
+        : ''
+    }
+    ${
+      lista.length
+        ? `<p><b>Salidas de la pestaña:</b> ${lista.length} ${lista.length === 1 ? 'vez' : 'veces'} · ${duracion(total)} fuera en total · la más larga: ${duracion(mayor)}${lista.some((s) => !s.volvio) ? ' · una quedó abierta (cerró la pestaña o no volvió)' : ''}.</p>
+          <table class="compacta"><thead><tr><th>#</th><th>Salió</th><th>Volvió</th><th>Tiempo fuera</th><th>Cómo</th></tr></thead><tbody>${lista
+            .map(
+              (s, i) => `<tr><td>${i + 1}</td><td>${esc(hora(s.salio))}</td><td>${s.volvio ? esc(hora(s.volvio)) : '<i>no volvió</i>'}</td><td>${s.volvio ? duracion(s.ms) : '—'}</td><td>${s.tipo === 'ventana' ? 'Otra ventana o aplicación' : 'Otra pestaña o minimizó'}</td></tr>`
+            )
+            .join('')}</tbody></table>`
+        : '<p><b>Salidas de la pestaña:</b> ninguna de 2 segundos o más.</p>'
+    }`;
+}
+
+/** Lo que hizo en la consola simulada, en orden (la bitácora de su cuenta). */
+function seccionBitacora(p, hora) {
+  const lista = Array.isArray(p?.bitacora) ? p.bitacora : [];
+  if (!p?.bitacoraDe) return '';
+  const fila = (x) => (typeof x === 'string' ? { t: '', servicio: '', accion: x, detalle: '' } : x ?? {});
+  return `
+    <h4>Bitácora de la consola (${lista.length} movimiento${lista.length === 1 ? '' : 's'})</h4>
+    <p class="sutil">Lo que hizo en la consola simulada, en orden, según ${p.bitacoraDe === 'entrega' ? 'la cuenta que entregó' : 'su última copia guardada'}${lista.length >= 500 ? ' (la consola guarda los últimos 500)' : ''}.</p>
+    ${
+      lista.length
+        ? `<table class="compacta bitacora"><thead><tr><th>Hora</th><th>Servicio</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>${lista
+            .map(fila)
+            .map((x) => `<tr><td>${esc(x.t ? hora(x.t) : '')}</td><td>${esc(x.servicio)}</td><td class="mono">${esc(x.accion)}</td><td>${esc(x.detalle)}</td></tr>`)
+            .join('')}</tbody></table>`
+        : '<p class="sin">Sin movimientos.</p>'
+    }`;
+}
+
 function tablaChecks(t) {
   return `<table class="checks">
     <thead><tr><th class="c-estado">Resultado</th><th>Punto revisado</th><th class="c-pts">Puntos</th><th>Explicación</th></tr></thead>
@@ -47,13 +115,14 @@ function tablaChecks(t) {
   </table>`;
 }
 
-function seccionPractica(p, maxPreguntas, fecha) {
+function seccionPractica(p, maxPreguntas, fecha, hora) {
   if (!p) return '';
   const r = p.resultado;
+  const avisos = p.estado === 'sin-empezar' ? '' : seccionAvisos({ salidas: p.salidasLista, otros: p.datosDeOtros ?? [] }, hora);
   if (!r) {
     return `<h3>Parte práctica</h3><p class="sin">Sin entrega${p.estado === 'en-curso' ? ` (la empezó a las ${esc(fecha(p.inicio))} y no entregó)` : ''}.</p>${
       p.diagrama ? `<p>En la hoja siguiente va el diagrama de su última copia guardada (${esc(resumenDiagrama(p.diagrama))}): es una referencia de lo que alcanzó a hacer, no una entrega.</p>${fallasDiagrama(p.diagrama)}` : ''
-    }`;
+    }${avisos}${seccionBitacora(p, hora)}`;
   }
 
   const requeridas = r.tareas.filter((t) => !t.bono);
@@ -111,13 +180,16 @@ function seccionPractica(p, maxPreguntas, fecha) {
               : '<p class="sin">No usó el asistente.</p>'
           }`
         : ''
-    }`;
+    }
+    ${avisos}
+    ${seccionBitacora(p, hora)}`;
 }
 
-function seccionTeoria(t, fecha) {
+function seccionTeoria(t, fecha, hora) {
   if (!t) return '';
   const r = t.resultado;
-  if (!r) return `<h3>Parte teórica</h3><p class="sin">Sin entrega.</p>`;
+  const avisos = t.estado === 'sin-empezar' ? '' : seccionAvisos({ salidas: t.salidasLista }, hora);
+  if (!r) return `<h3>Parte teórica</h3><p class="sin">Sin entrega.</p>${avisos}`;
   return `
     <h3>Parte teórica</h3>
     <table class="resumen-alumno">
@@ -126,6 +198,7 @@ function seccionTeoria(t, fecha) {
       <tr><th>Inicio</th><td>${esc(fecha(r.inicio))}</td></tr>
       <tr><th>Entrega</th><td>${esc(fecha(r.fin))}</td></tr>
     </table>
+    ${avisos}
     <table class="checks">
       <thead><tr><th class="c-estado">Resultado</th><th>Pregunta</th><th>Su respuesta</th><th>Respuesta correcta</th></tr></thead>
       <tbody>${(r.detalle ?? [])
@@ -149,9 +222,21 @@ function seccionTeoria(t, fecha) {
  */
 export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPreguntas }) {
   const fecha = (iso) => (iso ? new Date(iso).toLocaleString('es-MX', { timeZone: zona, dateStyle: 'medium', timeStyle: 'short' }) : '—');
+  const hora = (iso) => (iso ? new Date(iso).toLocaleTimeString('es-MX', { timeZone: zona, hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
   const partes = Object.keys(ev.pesos);
   const conAsistente = maxPreguntas > 0;
   const entregaron = alumnos.filter((a) => partes.every((p) => a[p]?.resultado)).length;
+
+  /** Los avisos de integridad de un alumno, en una línea para la tabla del resumen. */
+  const avisosEnCorto = (a) => {
+    const otros = a.practica?.datosDeOtros ?? [];
+    const veces = partes.reduce((s, p) => s + (a[p]?.salidasLista?.length ?? 0), 0);
+    const textos = [
+      otros.length ? `Datos de ${[...new Set(otros.map((x) => x.nombre))].join(', ')}` : '',
+      veces ? `${veces} salida${veces === 1 ? '' : 's'} de la pestaña` : ''
+    ].filter(Boolean);
+    return textos.length ? `<span class="${otros.length ? 'aviso-fuerte' : ''}">${esc(textos.join(' · '))}</span>` : '—';
+  };
 
   const fila = (a, i) => {
     const p = a.practica?.resultado;
@@ -166,6 +251,7 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
       ${partes.includes('practica') ? `<td>${p ? `${decimal(p.obtenidos)}/${p.total}` : 'Sin entrega'}</td>` : ''}
       ${partes.includes('practica') ? `<td>${p ? `${p.tareas.filter((x) => !x.bono && x.puntos > 0 && x.obtenidos >= x.puntos).length}/${p.tareas.filter((x) => !x.bono).length}` : '—'}</td>` : ''}
       ${conAsistente ? `<td>${a.practica?.resultado ? (a.practica.conversacion ?? []).filter((m) => m.rol === 'alumno').length : '—'}</td>` : ''}
+      <td>${avisosEnCorto(a)}</td>
       <td>${esc(fecha((p ?? t)?.fin))}</td>
       <td><strong>${calif === null || calif === undefined ? '—' : decimal(calif)}</strong></td>
     </tr>`;
@@ -220,6 +306,12 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
   .chat li { margin-bottom: 8px; break-inside: avoid; }
   .chat div { margin-top: 2px; }
   .chat--asistente div { color: #2b3a55; }
+  .compacta { font-size: 11.5px; }
+  .compacta th, .compacta td { padding: 3px 6px; }
+  .compacta tr { break-inside: avoid; }
+  .bitacora td:first-child { white-space: nowrap; }
+  .aviso-fuerte { color: var(--mal); font-weight: 600; }
+  .fila--mal td:first-child { color: var(--mal); font-weight: 600; background: var(--mal-f); }
   .firmas { display: flex; gap: 32px; margin-top: 36px; flex-wrap: wrap; }
   .firmas div { flex: 1; min-width: 220px; border-top: 1px solid var(--tinta); padding-top: 4px; text-align: center; color: var(--sutil); }
   .diagrama { border-top: 1px dashed var(--linea); margin-top: 28px; padding-top: 12px; }
@@ -258,7 +350,7 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
   <p>Aplicación: ${esc(ev.fechaTexto)} · Grupo: ${esc(grupo || 'todos')} · ${alumnos.length} alumno${alumnos.length === 1 ? '' : 's'} · ${entregaron} con entrega completa</p>
   <p class="sutil">Generado: ${esc(fecha(generado))} · La calificación de la práctica la calcula una rúbrica automática sobre cómo quedó la cuenta de la consola simulada de cada alumno al entregar; cada punto que revisó aparece abajo con su resultado, sus puntos y su explicación.${
     alumnos.some((a) => a.practica?.diagrama) ? ' Después de las tareas de cada alumno va el diagrama de arquitectura de su cuenta, con la marca de la rúbrica en cada pieza.' : ''
-  }</p>
+  } Cada alumno lleva sus avisos de integridad (cuándo salió de la pestaña y si en su cuenta aparecen datos de otro alumno)${partes.includes('practica') ? ' y la bitácora de lo que hizo en la consola' : ''}: son indicios para revisar, no pruebas.</p>
   <div class="barra"><span>Para guardarlo como PDF, usa «Imprimir» y elige «Guardar como PDF». Cada alumno empieza en una hoja nueva${alumnos.some((a) => a.practica?.diagrama) ? ' y su diagrama va en una hoja horizontal' : ''}.</span><button type="button" onclick="window.print()">Imprimir o guardar en PDF</button></div>
 
   <h2>Resumen</h2>
@@ -268,9 +360,9 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
       ${partes.includes('teoria') ? '<th>Teórica</th>' : ''}
       ${partes.includes('practica') ? '<th>Práctica (puntos)</th><th>Tareas completas</th>' : ''}
       ${conAsistente ? '<th>Preguntas al asistente</th>' : ''}
-      <th>Entrega</th><th>Calificación (0-10)</th>
+      <th>Avisos</th><th>Entrega</th><th>Calificación (0-10)</th>
     </tr></thead>
-    <tbody>${alumnos.map(fila).join('') || `<tr><td colspan="9" class="sin">Nadie se ha registrado en esta evaluación.</td></tr>`}</tbody>
+    <tbody>${alumnos.map(fila).join('') || `<tr><td colspan="10" class="sin">Nadie se ha registrado en esta evaluación.</td></tr>`}</tbody>
   </table></div>
 
   ${alumnos
@@ -278,8 +370,8 @@ export function reporteHtml({ materia, ev, alumnos, grupo, generado, zona, maxPr
       (a, i) => `<section class="alumno">
         <h2>${i + 1}. ${esc(a.nombre)}</h2>
         <p>Matrícula <span class="mono">${esc(a.matricula || '—')}</span> · Grupo ${esc(a.grupo)} · ${esc(ev.titulo)}</p>
-        ${partes.includes('teoria') ? seccionTeoria(a.teoria, fecha) : ''}
-        ${partes.includes('practica') ? seccionPractica(a.practica, maxPreguntas, fecha) : ''}
+        ${partes.includes('teoria') ? seccionTeoria(a.teoria, fecha, hora) : ''}
+        ${partes.includes('practica') ? seccionPractica(a.practica, maxPreguntas, fecha, hora) : ''}
         <div class="firmas"><div>Nombre y firma del docente</div><div>Nombre y firma del alumno</div></div>
       </section>
       ${partes.includes('practica') && a.practica?.diagrama ? seccionDiagrama(a.practica.diagrama, { alumno: a, fecha }) : ''}`

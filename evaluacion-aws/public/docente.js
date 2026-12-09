@@ -274,6 +274,8 @@ function pintarControl() {
   const pesos = Object.entries(ev.pesos)
     .map(([p, peso]) => `${peso} % ${p === 'teoria' ? 'teórica' : 'práctica'}`)
     .join(' + ');
+  const minutosExtra = ev.minutosExtra ?? 0;
+  const extra = minutosExtra ? ` <strong>+ ${minutosExtra} extra</strong>` : '';
   const parte = (p) => {
     const abierta = ev[p].abierta;
     const listo = ev.disponible[p];
@@ -301,8 +303,8 @@ function pintarControl() {
         <p class="control__conteo"><b>${c.empezaron}</b> empezaron · <b>${c.enCurso}</b> en curso · <b>${c.entregaron}</b> entregaron · de <b>${datos.conteos.registrados}</b> registrados</p>
         <p class="sutil" style="margin:0">${
           p === 'teoria'
-            ? `${ev.preguntas ?? '—'} preguntas · ${ev.minutosTeoria ?? 45} minutos (el reloj solo avisa)`
-            : `Laboratorio en la consola simulada · máximo ${ev.minutosPractica ?? 60} minutos (el reloj solo avisa)${
+            ? `${ev.preguntas ?? '—'} preguntas · ${ev.minutosTeoria ?? 45} minutos${extra} (el reloj solo avisa)`
+            : `Laboratorio en la consola simulada · máximo ${ev.minutosPractica ?? 60} minutos${extra} (el reloj solo avisa)${
                 tipoDe(ev) !== 'evaluacion' && ev.reintentos ? ' · después de entregar, el alumno puede repetirlo para practicar (no cambia su entrega)' : ''
               }`
         }</p>
@@ -342,6 +344,16 @@ function pintarControl() {
           <button type="button" data-retro="calificacion" data-foco="retro-calificacion" aria-pressed="${ev.retro === 'calificacion'}">Solo calificación</button>
         </div>
         <p class="ajuste__ayuda">Completa: cada pregunta y cada punto del laboratorio con su explicación. Solo calificación: aciertos y puntos por tema y por tarea. Si cambias a completa después, quien regrese a su resultado ya la ve.</p>
+      </div>
+      <div class="ajuste">
+        <span class="ajuste__nombre" id="et-extra">Minutos extra en el reloj</span>
+        <div class="segmentado" role="group" aria-labelledby="et-extra">
+          <button type="button" data-extra="-5" data-foco="extra-menos" ${minutosExtra ? '' : 'disabled'} aria-label="Quitar 5 minutos">−5</button>
+          <button type="button" data-extra="+5" data-foco="extra-5" aria-label="Agregar 5 minutos">+5</button>
+          <button type="button" data-extra="+10" data-foco="extra-10" aria-label="Agregar 10 minutos">+10</button>
+          <button type="button" data-extra="0" data-foco="extra-quitar" ${minutosExtra ? '' : 'disabled'}>Quitar</button>
+        </div>
+        <p class="ajuste__ayuda">Ahora: <strong>${minutosExtra ? `+${minutosExtra} minutos para todos` : 'sin minutos extra'}</strong>. Se suman en vivo al reloj de cada alumno, también de quien ya va a la mitad: le llegan en unos segundos con un aviso. Como el reloj solo avisa, no cierra ni abre nada.</p>
       </div>
       ${
         ev.partes.includes('practica')
@@ -422,6 +434,13 @@ $('control').addEventListener('click', async (e) => {
   if (auto !== undefined && (auto === 'true') !== ev.autorrevision) return cambiar({ autorrevision: auto === 'true' });
   const asis = e.target.closest('[data-asistente]')?.dataset.asistente;
   if (asis !== undefined && (asis === 'true') !== ev.asistente) return cambiar({ asistente: asis === 'true' });
+  // «+5», «+10» y «−5» suman o restan; «0» quita todo lo extra.
+  const extra = e.target.closest('[data-extra]')?.dataset.extra;
+  if (extra !== undefined) {
+    const actual = ev.minutosExtra ?? 0;
+    const nuevo = Math.min(120, Math.max(0, /^[+-]/.test(extra) ? actual + Number(extra) : Number(extra)));
+    if (nuevo !== actual) return cambiar({ minutosExtra: nuevo });
+  }
 });
 
 /* ------------------------------------------------------------- métricas */
@@ -461,6 +480,29 @@ function celdaPractica(p) {
 
 const preguntasCelda = (p) => (p.preguntas ? ` <small class="sutil" title="Preguntas al asistente de IA">· ${p.preguntas} al asistente</small>` : '');
 
+/** «45 s», «3 min 05 s». */
+function duracion(ms) {
+  const s = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+}
+
+/**
+ * Los avisos de posible copia de un alumno, junto a su nombre (8 de diciembre
+ * de 2026): datos de otro alumno en su cuenta (rojo) y salidas de la pestaña.
+ * El detalle («Ver» → «Avisos») dice dónde y cuándo.
+ */
+function insigniasAvisos(a) {
+  const otros = a.practica?.avisoCopia ?? [];
+  const salidas = [a.teoria?.salidas, a.practica?.salidas].filter(Boolean);
+  const veces = salidas.reduce((s, x) => s + x.veces, 0);
+  const ms = salidas.reduce((s, x) => s + x.ms, 0);
+  const nombres = [...new Set(otros.map((x) => `${x.nombre} (${x.grupo})`))].join(', ');
+  return [
+    otros.length ? `<span class="insignia insignia--mal" title="En su cuenta aparecen datos de ${escapar(nombres)}">${icono('i-alerta')} Datos de ${escapar(otros.length === 1 ? otros[0].nombre : `${new Set(otros.map((x) => x.nombre)).size} alumnos`)}</span>` : '',
+    veces ? `<span class="insignia${ms >= 60000 ? ' insignia--media' : ''}" title="Salió de la pestaña o de la ventana ${veces} ${veces === 1 ? 'vez' : 'veces'}, ${duracion(ms)} en total">Salió ${veces}× · ${duracion(ms)}</span>` : ''
+  ].join('');
+}
+
 function pintarTabla() {
   const ev = datos.evaluacion;
   const conTeoria = ev.partes.includes('teoria');
@@ -478,7 +520,7 @@ function pintarTabla() {
     ? alumnos
         .map(
           (a) => `<tr>
-          <td><span class="punto-activo ${a.activo ? 'punto-activo--si' : ''}" title="${a.activo ? 'Conectado ahora' : 'Sin señal reciente'}"></span>${escapar(a.nombre)}</td>
+          <td><span class="punto-activo ${a.activo ? 'punto-activo--si' : ''}" title="${a.activo ? 'Conectado ahora' : 'Sin señal reciente'}"></span>${escapar(a.nombre)}${insigniasAvisos(a)}</td>
           <td class="mono">${escapar(a.matricula || '—')}</td>
           <td>${escapar(a.grupo)}</td>
           ${conTeoria ? `<td>${celdaTeoria(a.teoria)}</td>` : ''}
@@ -873,7 +915,8 @@ function pintarDetalle(d) {
     d.practica?.cuenta && ['arquitectura', 'Arquitectura'],
     d.practica && ['cuenta', 'Su cuenta'],
     d.practica && ['bitacora', `Bitácora (${d.practica.bitacora.length})`],
-    d.practica && (d.practica.asistente.length || d.evaluacion.asistente) && ['asistente', `Asistente (${d.practica.asistente.filter((m) => m.rol === 'alumno').length})`]
+    d.practica && (d.practica.asistente.length || d.evaluacion.asistente) && ['asistente', `Asistente (${d.practica.asistente.filter((m) => m.rol === 'alumno').length})`],
+    (d.teoria || d.practica) && ['avisos', `Avisos (${cuantosAvisos(d)})`]
   ].filter(Boolean);
   if (!pestanas.some(([k]) => k === detallePestana)) detallePestana = pestanas[0][0];
 
@@ -886,7 +929,8 @@ function pintarDetalle(d) {
     ${d.practica?.cuenta ? '<section data-dpanel="arquitectura"><div id="arq-docente"><p class="sutil">Preparando el diagrama…</p></div></section>' : ''}
     ${d.practica ? `<section data-dpanel="cuenta">${detalleCuenta(d)}</section>` : ''}
     ${d.practica ? `<section data-dpanel="bitacora">${detalleBitacora(d)}</section>` : ''}
-    ${d.practica ? `<section data-dpanel="asistente">${detalleAsistente(d)}</section>` : ''}`;
+    ${d.practica ? `<section data-dpanel="asistente">${detalleAsistente(d)}</section>` : ''}
+    ${d.teoria || d.practica ? `<section data-dpanel="avisos">${detalleAvisos(d)}</section>` : ''}`;
 
   const mostrar = (k) => {
     detallePestana = k;
@@ -1143,6 +1187,60 @@ function detalleAsistente(d) {
         </li>`
       )
       .join('')}</ol>`;
+}
+
+/** Cuántos avisos tiene el alumno: alumnos cuyos datos aparecen en su cuenta más sus salidas de la pestaña. */
+const cuantosAvisos = (d) => (d.practica?.datosDeOtros?.length ?? 0) + (d.teoria?.salidasLista?.length ?? 0) + (d.practica?.salidasLista?.length ?? 0);
+
+/**
+ * Los avisos de posible copia (8 de diciembre de 2026): los datos de otro
+ * alumno que aparecen en su cuenta y sus salidas de la pestaña, con la hora
+ * del servidor. Son indicios para revisar, no pruebas.
+ */
+function detalleAvisos(d) {
+  const otros = d.practica?.datosDeOtros ?? [];
+  const partes = [
+    d.teoria && ['Parte teórica', d.teoria.salidasLista ?? []],
+    d.practica && [d.evaluacion.partes.includes('teoria') ? 'Parte práctica' : 'Laboratorio', d.practica.salidasLista ?? []]
+  ].filter(Boolean);
+  const tablaSalidas = ([titulo, lista]) => {
+    const conTiempo = lista.filter((s) => s.volvio);
+    const total = conTiempo.reduce((s, x) => s + (x.ms ?? 0), 0);
+    return `<h3 class="avisos__titulo">${escapar(titulo)}: ${
+      lista.length ? `salió ${lista.length} ${lista.length === 1 ? 'vez' : 'veces'} · ${duracion(total)} fuera en total` : 'no salió de la pestaña'
+    }</h3>${
+      lista.length
+        ? `<table class="bitacora"><tbody>${[...lista]
+            .reverse()
+            .map(
+              (s) => `<tr><td>${new Date(s.salio).toLocaleTimeString('es-MX')}</td><td>${s.volvio ? duracion(s.ms) : 'no ha vuelto'}</td><td>${
+                s.tipo === 'ventana' ? 'Pasó a otra ventana o aplicación' : 'Se fue a otra pestaña o minimizó'
+              }${s.volvio ? ` · volvió a las ${new Date(s.volvio).toLocaleTimeString('es-MX')}` : ''}</td></tr>`
+            )
+            .join('')}</tbody></table>`
+        : ''
+    }`;
+  };
+  return `
+    <p class="sutil">Indicios para revisar, no pruebas. ${
+      d.practica
+        ? 'En la cuenta de cada alumno se buscan el sufijo, la matrícula, la IP de casa y el número de cuenta de todos los demás: si aparecen los de un compañero, lo más probable es que copió de su pantalla o de su archivo.'
+        : ''
+    } Las salidas se anotan en los exámenes y simulacros cuando el alumno deja la pestaña o la ventana 2 segundos o más; abrir el archivo de su avance no cuenta. Si la teórica se presenta en otra página al mismo tiempo, ir a ella también cuenta como salida.</p>
+    ${
+      d.practica
+        ? otros.length
+          ? `<ul class="avisos-copia">${otros
+              .map(
+                (x) => `<li><p><strong>${icono('i-alerta')} ${escapar(x.que[0].toUpperCase() + x.que.slice(1))} de ${escapar(x.nombre)}</strong> (${escapar(x.matricula || 'sin matrícula')} · ${escapar(x.grupo)}): <code>${escapar(x.valor)}</code>${x.veces > 1 ? ` · aparece ${x.veces} veces` : ''}</p>${(x.lugares ?? [])
+                  .map((l) => `<p class="sutil"><code>${escapar(l.ruta)}</code> → ${escapar(l.texto)}</p>`)
+                  .join('')}</li>`
+              )
+              .join('')}</ul>`
+          : '<p><strong>Datos de otro alumno en su cuenta:</strong> ninguno.</p>'
+        : ''
+    }
+    ${partes.map(tablaSalidas).join('')}`;
 }
 
 async function borrarDesdeDetalle(e) {

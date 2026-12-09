@@ -13,6 +13,7 @@ import { diagramaReporte, tieneDiagrama } from './src/reporte-diagrama.js';
 import { EVALUACIONES, RETROS, TIPOS, combinada, evaluacionDe, sinGuia, tieneParte, tipoDe } from './src/evaluaciones.js';
 import { pct, resumen, resumirPractica, resumirSimulacros, resumirTeoria } from './src/estadisticas.js';
 import { crearFirmador } from './src/firma.js';
+import { datosDeOtros, indiceDeDatos, resumenSalidas } from './src/integridad.js';
 import { crearEnrutador, enviarDescarga, enviarJson, fallo, leerJson, servirArchivos } from './src/servidor.js';
 import { TEORIA } from './src/teoria/index.js';
 
@@ -35,6 +36,10 @@ const VENTANA_ACTIVO_MS = 2 * 60 * 1000;
 const LIMITE_CUENTA = 512 * 1024;
 const LIMITE_CUERPO_CUENTA = LIMITE_CUENTA + 16 * 1024;
 const LIMITE_RESTAURAR = 256 * 1024;
+// Las salidas de la pestaña que viajan en una entrega (y en su comprobante).
+const MAX_SALIDAS_ENTREGA = 100;
+// Los minutos que el docente puede agregar al reloj en vivo.
+const MAX_MINUTOS_EXTRA = 120;
 
 const textoOpcion = (o) => (typeof o === 'string' ? o : String(o?.texto ?? ''));
 const retroOpcion = (o) => (typeof o === 'string' ? '' : String(o?.retro ?? ''));
@@ -122,6 +127,56 @@ export function crearApp() {
       throw fallo(400, 'No pude revisar tu cuenta. Avísale a tu docente: tu avance sigue guardado en este equipo.');
     }
   }
+
+  // ------------------------------------------- avisos de posible copia
+
+  // Los datos del laboratorio de todos los alumnos, para buscarlos en cada
+  // cuenta (src/integridad.js). Se rehace cada 15 s: así entra quien llega tarde.
+  let indice = { hora: 0, mapa: new Map() };
+  function indiceAlumnos() {
+    if (Date.now() - indice.hora > 15000) indice = { hora: Date.now(), mapa: indiceDeDatos(almacen.alumnos(null), llaveAlumno) };
+    return indice.mapa;
+  }
+
+  // Revisar una cuenta entera cuesta y el panel pide la tabla cada 5 s: lo
+  // revisado se guarda y se rehace si la cuenta cambió y ya pasaron 30 s (o
+  // si el docente abre el detalle del alumno, que pide `forzar`).
+  const revisadas = new Map();
+
+  /**
+   * Los datos de otros alumnos que aparecen en la cuenta de `a` en esa
+   * evaluación: la entregada o, si no ha entregado, su última copia. Si la
+   * entrega se repuso desde el comprobante (sin la cuenta), lo que se halló
+   * al entregar.
+   */
+  function datosDeOtrosDe(ev, a, { forzar = false } = {}) {
+    if (!tieneParte(ev, 'practica')) return [];
+    const entrega = almacen.entregaDe(a, ev.id, 'practica');
+    if (entrega && !entrega.estado) return Array.isArray(entrega.datosDeOtros) ? entrega.datosDeOtros : [];
+    const copia = entrega ? null : almacen.copiaDe(a, ev.id);
+    const cuenta = entrega?.estado ?? copia?.estado;
+    if (!cuenta) return [];
+    const clave = entrega ? `e:${entrega.id}` : `c:${copia.hora}`;
+    const k = `${ev.id}:${a.id}`;
+    const previa = revisadas.get(k);
+    const mapa = indiceAlumnos();
+    if (!forzar && previa && ((previa.clave === clave && previa.hora >= indice.hora) || Date.now() - previa.hora < 30000)) return previa.valor;
+    const identidad = entrega?.identidad ?? copia?.identidad ?? almacen.inicio(a, ev.id, 'practica')?.identidad;
+    let valor = [];
+    try {
+      valor = datosDeOtros(cuenta, mapa, { llave: llaveAlumno(a), identidades: [identidad, { nombre: a.nombre, matricula: a.matricula }].filter(Boolean) });
+    } catch (e) {
+      console.error('No pude buscar datos de otros alumnos en una cuenta:', e.message);
+    }
+    revisadas.set(k, { clave, hora: Date.now(), valor });
+    return valor;
+  }
+
+  /** Las salidas de la pestaña: las del servidor o, si se borró el disco, las que trae la entrega. */
+  const salidasDe = (a, ev, parte, entrega) => {
+    const vivas = almacen.salidasDe(a, ev.id, parte);
+    return vivas.length ? vivas : Array.isArray(entrega?.salidas) ? entrega.salidas : [];
+  };
 
   // ------------------------------------------------------------ la teórica
 
@@ -374,6 +429,8 @@ export function crearApp() {
       reintentos: Boolean(ev.reintentos),
       // Para las instrucciones: cuántos casos, preguntas y minutos (sin contenido).
       minutos: { teoria: minutosTeoria(ev), practica: minutosPractica(ev) },
+      // Los que el docente agregó en vivo: el reloj del alumno los suma (llegan con el latido).
+      minutosExtra: cfg.minutosExtra,
       teorica: banco ? { casos: banco.CASOS?.length ?? 0, preguntas: banco.PREGUNTAS?.length ?? 0 } : null,
       partes,
       combinada: combinada(ev, porcentajes)
@@ -419,10 +476,11 @@ export function crearApp() {
     if (entrega) return enviarJson(res, 200, { ...marca(), ...respuestaEntregada(ev, 'teoria', entrega) });
     const banco = bancoDe(ev);
     if (!banco) return enviarJson(res, 200, { ...marca(), estado: 'preparacion' });
-    if (!almacen.config(ev.id).teoria.abierta) return enviarJson(res, 200, { ...marca(), estado: 'cerrada' });
+    const cfg = almacen.config(ev.id);
+    if (!cfg.teoria.abierta) return enviarJson(res, 200, { ...marca(), estado: 'cerrada' });
 
     const inicio = almacen.iniciar(alumno, ev.id, 'teoria');
-    enviarJson(res, 200, { ...marca(), estado: 'abierta', inicio: inicio.hora, ...teoriaPublica(banco) });
+    enviarJson(res, 200, { ...marca(), estado: 'abierta', inicio: inicio.hora, minutosExtra: cfg.minutosExtra, ...teoriaPublica(banco) });
   });
 
   app.post('/api/teoria/entregar', async (req, res) => {
@@ -458,6 +516,9 @@ export function crearApp() {
       total,
       folio: folioDe(id)
     };
+    // Las salidas de la pestaña viajan en la entrega (y en su comprobante), como la conversación.
+    const salidas = almacen.salidasDe(alumno, ev.id, 'teoria');
+    if (salidas.length) entrega.salidas = salidas.slice(-MAX_SALIDAS_ENTREGA);
     almacen.guardarEntrega(ev.id, 'teoria', entrega);
     enviarJson(res, 201, { ...marca(), ...respuestaEntregada(ev, 'teoria', entrega) });
   });
@@ -486,6 +547,7 @@ export function crearApp() {
       autorrevision: cfg.autorrevision,
       asistente: asistenteDe(ev, alumno, cfg),
       retro: cfg.retro,
+      minutosExtra: cfg.minutosExtra,
       copia: copia ? { estado: copia.estado, rev: copia.rev, hora: copia.hora } : null
     });
   });
@@ -511,7 +573,8 @@ export function crearApp() {
       hora: copia.hora,
       abierta: cfg.practica.abierta,
       autorrevision: cfg.autorrevision,
-      asistente: asistenteActivo(ev, cfg)
+      asistente: asistenteActivo(ev, cfg),
+      minutosExtra: cfg.minutosExtra
     });
   });
 
@@ -631,8 +694,34 @@ export function crearApp() {
     // así el docente la sigue viendo aunque Render borre el disco.
     const conversacion = almacen.conversacionDe(alumno, ev.id);
     if (conversacion.length) entrega.asistente = conversacion;
+    // También las salidas de la pestaña y los datos de otros alumnos que
+    // aparecen en su cuenta (resumidos: el comprobante debe seguir ligero).
+    const salidas = almacen.salidasDe(alumno, ev.id, 'practica');
+    if (salidas.length) entrega.salidas = salidas.slice(-MAX_SALIDAS_ENTREGA);
     almacen.guardarEntrega(ev.id, 'practica', entrega);
+    const otros = datosDeOtrosDe(ev, alumno, { forzar: true });
+    if (otros.length) {
+      entrega.datosDeOtros = otros.map((x) => ({ ...x, lugares: x.lugares.slice(0, 2) }));
+      almacen.guardarEntrega(ev.id, 'practica', entrega);
+    }
     enviarJson(res, 201, { ...marca(), ...respuestaEntregada(ev, 'practica', entrega) });
+  });
+
+  // Las salidas de la pestaña (8 de diciembre de 2026): el navegador avisa
+  // cuando el alumno deja la pestaña o la ventana de su teórica o de su
+  // laboratorio, y cuando vuelve. La hora es la del servidor. Es un indicio
+  // para el docente, no una sanción: el alumno lo sabe desde las instrucciones.
+  app.post('/api/salida', async (req, res) => {
+    const cuerpo = await leerJson(req);
+    const ev = evaluacionPedida(cuerpo.evaluacion);
+    const parte = cuerpo.parte === 'teoria' ? 'teoria' : 'practica';
+    exigirParte(ev, parte);
+    const alumno = alumnoDe(cuerpo);
+    if (cuerpo.evento !== 'salio' && cuerpo.evento !== 'volvio') throw fallo(400, 'El evento es «salio» o «volvio»');
+    // Solo cuenta mientras la parte está en marcha: antes de empezar o ya entregada, no.
+    if (!almacen.inicio(alumno, ev.id, parte) || almacen.entregaDe(alumno, ev.id, parte)) return enviarJson(res, 200, { anotada: false });
+    const anotada = almacen.anotarSalida(alumno, ev.id, parte, cuerpo.evento, cuerpo.tipo === 'ventana' ? 'ventana' : 'pestana');
+    enviarJson(res, 200, { anotada });
   });
 
   // ------------------------------------------------ intentos de práctica
@@ -800,8 +889,13 @@ export function crearApp() {
 
     const teoria = parte('teoria');
     const practica = parte('practica');
+    for (const [p, fila] of [['teoria', teoria], ['practica', practica]]) {
+      if (fila && fila.estado !== 'sin-empezar') fila.salidas = resumenSalidas(salidasDe(a, ev, p, almacen.entregaDe(a, ev.id, p)));
+    }
     if (practica && practica.estado !== 'sin-empezar') {
       practica.preguntas = preguntasDe(conversacionPanel(a, ev, almacen.entregaDe(a, ev.id, 'practica')));
+      // En la tabla basta saber de quién son los datos; el detalle trae dónde aparecen.
+      practica.avisoCopia = datosDeOtrosDe(ev, a).map((x) => ({ nombre: x.nombre, grupo: x.grupo, que: x.que }));
     }
     return {
       id: a.id,
@@ -1035,6 +1129,12 @@ export function crearApp() {
       exigirParte(ev, 'practica');
       cambios.asistente = cuerpo.asistente;
     }
+    if (cuerpo.minutosExtra !== undefined) {
+      // El tablero de la plataforma lo manda como texto (sale de una lista).
+      const n = typeof cuerpo.minutosExtra === 'string' && /^\d+$/.test(cuerpo.minutosExtra) ? Number(cuerpo.minutosExtra) : cuerpo.minutosExtra;
+      if (!Number.isInteger(n) || n < 0 || n > MAX_MINUTOS_EXTRA) throw fallo(400, `Los minutos extra van de 0 a ${MAX_MINUTOS_EXTRA}`);
+      cambios.minutosExtra = n;
+    }
     return almacen.configurar(ev.id, cambios);
   }
 
@@ -1052,7 +1152,7 @@ export function crearApp() {
       let teoria = null;
       if (tieneParte(ev, 'teoria')) {
         const e = almacen.entregaDe(a, ev.id, 'teoria');
-        teoria = { ...fila.teoria, resultado: e ? resultadoTeoria(ev, e, 'completa') : null };
+        teoria = { ...fila.teoria, resultado: e ? resultadoTeoria(ev, e, 'completa') : null, salidasLista: salidasDe(a, ev, 'teoria', e) };
       }
 
       let practica = null;
@@ -1087,7 +1187,9 @@ export function crearApp() {
           fuente: e?.estado ? 'entrega' : copia ? 'copia' : null,
           guardado: copia?.hora ?? null,
           bitacora: Array.isArray(cuenta?.bitacora) ? cuenta.bitacora : [],
-          asistente: conversacionPanel(a, ev, e)
+          asistente: conversacionPanel(a, ev, e),
+          salidasLista: salidasDe(a, ev, 'practica', e),
+          datosDeOtros: datosDeOtrosDe(ev, a, { forzar: true })
         };
       }
 
@@ -1135,6 +1237,9 @@ export function crearApp() {
         'practica_inicio',
         'practica_entregada',
         'preguntas_al_asistente',
+        'salidas_de_la_pestana',
+        'minutos_fuera',
+        'datos_de_otro_alumno',
         'combinada_porcentaje',
         'calificacion'
       ];
@@ -1150,6 +1255,11 @@ export function crearApp() {
           if (p) porcentajes.practica = pct(p.obtenidos, p.total);
           const comb = combinada(ev, porcentajes);
           const puntosTarea = new Map((p?.tareas ?? []).map((x) => [x.id, x.obtenidos]));
+          // Las salidas de las dos partes juntas; los datos de otros, con su nombre y grupo.
+          const salidas = ['teoria', 'practica']
+            .filter((x) => tieneParte(ev, x) && almacen.inicio(a, ev.id, x))
+            .map((x) => resumenSalidas(salidasDe(a, ev, x, x === 'teoria' ? t : p)));
+          const otros = almacen.inicio(a, ev.id, 'practica') || p ? datosDeOtrosDe(ev, a) : [];
           return [
             a.nombre,
             a.matricula,
@@ -1163,6 +1273,9 @@ export function crearApp() {
             fecha(p?.inicio),
             fecha(p?.fin),
             preguntasDe(conversacionPanel(a, ev, p)) || '',
+            salidas.length ? salidas.reduce((s, x) => s + x.veces, 0) : '',
+            salidas.length ? Math.round(salidas.reduce((s, x) => s + x.ms, 0) / 6000) / 10 : '',
+            otros.map((x) => `${x.nombre} (${x.grupo}): ${x.que} ${x.valor}`).join('; '),
             comb ?? '',
             comb === null ? '' : calificacion10(comb)
           ];
@@ -1234,15 +1347,21 @@ export function crearApp() {
           datos = null;
         }
         const resultado = p ? resultadoPractica(ev, p, 'completa') : null;
+        // La bitácora de la consola: la de la cuenta entregada o, si no entregó, la de su última copia.
+        const cuenta = p?.estado ?? (fila.practica ? almacen.copiaDe(a, ev.id)?.estado : null);
         return {
           ...fila,
-          teoria: fila.teoria && { ...fila.teoria, resultado: t ? resultadoTeoria(ev, t, 'completa') : null },
+          teoria: fila.teoria && { ...fila.teoria, resultado: t ? resultadoTeoria(ev, t, 'completa') : null, salidasLista: salidasDe(a, ev, 'teoria', t) },
           practica: fila.practica && {
             ...fila.practica,
             resultado,
             datos,
             conversacion: p ? conversacionPanel(a, ev, p) : [],
-            diagrama: diagramaDelReporte(ev, a, p, resultado)
+            diagrama: diagramaDelReporte(ev, a, p, resultado),
+            salidasLista: salidasDe(a, ev, 'practica', p),
+            datosDeOtros: datosDeOtrosDe(ev, a, { forzar: true }),
+            bitacora: Array.isArray(cuenta?.bitacora) ? cuenta.bitacora : [],
+            bitacoraDe: p?.estado ? 'entrega' : cuenta ? 'copia' : null
           }
         };
       });
@@ -1278,6 +1397,7 @@ export function crearApp() {
     { valor: 'completa', etiqueta: 'Completa' },
     { valor: 'calificacion', etiqueta: 'Solo calificación' }
   ];
+  const MINUTOS_EXTRA_TABLERO = [0, 5, 10, 15, 20, 30, 45, 60];
   const cifra = (n) => n.toLocaleString('es-MX');
 
   /** Los controles de una evaluación, en el orden en que los ve el docente. */
@@ -1310,6 +1430,15 @@ export function crearApp() {
       );
     }
     controles.push({ id: `${ev.id}:retro`, tipo: 'seleccion', etiqueta: 'Retroalimentación', valor: cfg.retro, opciones: OPCIONES_RETRO });
+    // Tiempo extra para todos: el reloj de cada alumno lo suma en vivo.
+    const extras = [...new Set([...MINUTOS_EXTRA_TABLERO, cfg.minutosExtra])].sort((x, y) => x - y);
+    controles.push({
+      id: `${ev.id}:minutosExtra`,
+      tipo: 'seleccion',
+      etiqueta: 'Minutos extra en el reloj',
+      valor: String(cfg.minutosExtra),
+      opciones: extras.map((n) => ({ valor: String(n), etiqueta: n ? `+${n} min` : 'Sin extra' }))
+    });
     return controles;
   }
 

@@ -21,9 +21,12 @@
 //    solo práctica; su laboratorio, sin pistas y con diagrama, y su rúbrica,
 //    con COMO completo y retro sin recetas (lo revisa verificar-labs.js, que
 //    además se prueba con un laboratorio falso). Un marcador no las dispara.
+//  - Avisos de posible copia (src/integridad.js): ninguna solución de
+//    laboratorio dispara un aviso falso y el dato de otro alumno sí se halla.
 //  - Servidor: una prueba de humo de app.js con un almacén temporal (todas
 //    las rutas del alumno y del panel, en todas las evaluaciones, y el
-//    comparativo de los simulacros con su CSV).
+//    comparativo de los simulacros con su CSV), más los minutos extra, las
+//    salidas de la pestaña y los avisos en el panel, el CSV y el reporte.
 // Si todavía no hay bancos o rúbricas, avisa y no falla: esa evaluación sale
 // como «en preparación».
 
@@ -298,6 +301,49 @@ console.log('\n=========== CONSOLA: PRUEBAS DEL MODELO');
   if (!archivos.length) avisa('Todavía no hay pruebas del modelo en src/pruebas/');
 }
 
+console.log('\n=========== AVISOS DE POSIBLE COPIA');
+// src/integridad.js busca en la cuenta de un alumno el sufijo, la matrícula,
+// la IP de casa y el número de cuenta de los demás. La solución de cada
+// laboratorio no debe disparar ningún aviso contra un grupo inventado (un
+// falso positivo acusaría a un inocente), y un dato de otro sí debe hallarse.
+{
+  const { datosDeOtros, indiceDeDatos, resumenSalidas } = await import('./integridad.js');
+  const antes = problemas;
+  const grupo = [
+    ...EJEMPLOS,
+    ...Array.from({ length: 60 }, (_, i) => ({ nombre: `Alumno de prueba ${i}`, matricula: i % 3 ? `A0${1000000 + i * 7919}` : String(20240000 + i * 37) })),
+    { nombre: 'Sin Matrícula Uno', matricula: '' }
+  ].map((a) => ({ ...a, grupo: 'PRUEBA' }));
+  const llaveDe = (a) => a.matricula || a.nombre;
+  const indice = indiceDeDatos(grupo, llaveDe);
+  let revisadas = 0;
+  for (const [id, rubrica] of RUBRICAS) {
+    if (typeof rubrica.solucion !== 'function') continue;
+    for (const dueno of EJEMPLOS) {
+      let cuenta;
+      try {
+        cuenta = rubrica.solucion(datosDe(dueno));
+      } catch {
+        continue; // lo reporta la sección de laboratorios
+      }
+      revisadas++;
+      const halladas = datosDeOtros(cuenta, indice, { llave: llaveDe(dueno), identidades: [dueno] });
+      if (halladas.length) falla(`${id}: la solución de ${dueno.nombre} dispara avisos de copia falsos (${halladas.map((h) => `${h.que} ${h.valor} en ${h.lugares[0]?.ruta}`).join('; ')})`);
+    }
+  }
+  const victima = grupo[10];
+  const sufijo = datosDe(victima).sufijo;
+  const conCopia = { s3: { buckets: [{ nombre: `huasteca-evidencias-${sufijo}` }] }, ec2: { reglas: [{ origen: `${datosDe(victima).ipCasa}/32` }] } };
+  const halladas = datosDeOtros(conCopia, indice, { llave: llaveDe(EJEMPLOS[0]), identidades: [EJEMPLOS[0]] });
+  const ok = halladas.length === 2 && halladas.every((h) => h.nombre === victima.nombre) && halladas.some((h) => h.que === 'el sufijo') && halladas.some((h) => h.que === 'la IP de casa');
+  if (!ok) falla(`integridad: no halló el sufijo y la IP de otro alumno en una cuenta (${JSON.stringify(halladas)})`);
+  const propios = datosDeOtros(conCopia, indice, { llave: llaveDe(victima), identidades: [victima] });
+  if (propios.length) falla('integridad: avisa de copia con los datos del propio alumno');
+  const r = resumenSalidas([{ salio: 'a', volvio: 'b', ms: 3000 }, { salio: 'c', volvio: null, ms: null }]);
+  if (r.veces !== 2 || r.ms !== 3000 || !r.abierta) falla(`integridad: el resumen de salidas está mal (${JSON.stringify(r)})`);
+  if (problemas === antes) bien(`Sin avisos falsos en ${revisadas} soluciones de laboratorio contra ${grupo.length} alumnos, y los datos de otro sí se hallan`);
+}
+
 console.log('\n=========== SERVIDOR (prueba de humo)');
 // El servidor de verdad (app.js) con un almacén de usar y tirar: que ninguna
 // evaluación, ni las que siguen «en preparación», truene al alumno o al panel.
@@ -398,16 +444,68 @@ await (async () => {
       const otro = { id: 'abcdef0123456789abcdef02', nombre: 'Prueba Diagrama', matricula: 'V0002', grupo: 'PRUEBA' };
       const estado = JSON.parse(JSON.stringify(RUBRICAS.get(conDiagrama.lab).solucion(datosDe(otro))));
       const reporte = `/api/docente/reporte?evaluacion=${conDiagrama.id}&alumno=${otro.id}`;
+      // Un tercer alumno cuyo sufijo aparece en la bitácora de `otro`: el aviso de posible copia.
+      const victima = { id: 'abcdef0123456789abcdef03', nombre: 'Prueba Víctima', matricula: 'A09876543', grupo: 'PRUEBA' };
+      r = await pedir('POST', '/api/practica', { alumno: victima, evaluacion: conDiagrama.id });
+      (estado.bitacora ??= []).push({ t: new Date().toISOString(), servicio: 'S3', accion: 'CreateBucket', detalle: `huasteca-evidencias-${datosDe(victima).sufijo}` });
+      // Los minutos extra llegan al alumno al abrir y con cada copia.
+      r = await pedir('PUT', '/api/docente/evaluacion', { evaluacion: conDiagrama.id, minutosExtra: 10 }, docente);
+      exigir(r.estado === 200 && r.json?.evaluacion?.minutosExtra === 10, `PUT minutosExtra respondió ${r.estado} ${r.json?.error ?? JSON.stringify(r.json?.evaluacion?.minutosExtra)}`);
       r = await pedir('POST', '/api/practica', { alumno: otro, evaluacion: conDiagrama.id });
       exigir(r.estado === 200 && r.json?.estado === 'abierta', `api/practica de ${conDiagrama.id} no abrió para probar el diagrama del reporte (${r.estado} ${r.json?.estado ?? r.json?.error ?? ''})`);
+      exigir(r.json?.minutosExtra === 10, 'api/practica no trae los minutos extra');
       r = await pedir('GET', reporte, undefined, docente);
       exigir(r.estado === 200 && !r.crudo.includes('class="arq-svg"'), 'el reporte trae un diagrama de quien todavía no tiene ni copia ni entrega');
       r = await pedir('POST', '/api/practica/guardar', { alumno: otro, evaluacion: conDiagrama.id, estado, rev: 1 });
       exigir(r.estado === 200 && r.json?.guardado === true, `api/practica/guardar respondió ${r.estado} ${r.json?.error ?? ''}`);
+      exigir(r.json?.minutosExtra === 10, 'api/practica/guardar no trae los minutos extra');
+      r = await pedir('GET', `/api/estado?a=${otro.id}`);
+      exigir(r.json?.evaluaciones?.find((e) => e.id === conDiagrama.id)?.minutosExtra === 10, 'api/estado no trae los minutos extra (el latido del alumno)');
+      for (const [valor, esperado] of [[500, 400], [-5, 400], [2.5, 400], ['15', 200]]) {
+        r = await pedir('PUT', '/api/docente/evaluacion', { evaluacion: conDiagrama.id, minutosExtra: valor }, docente);
+        exigir(r.estado === esperado, `PUT minutosExtra=${JSON.stringify(valor)} respondió ${r.estado} (debía ser ${esperado})`);
+      }
+      r = await pedir('GET', '/api/docente/tablero', undefined, docente);
+      const controlExtra = r.json?.grupos?.flatMap((g) => g.controles ?? []).find((c) => c.id === `${conDiagrama.id}:minutosExtra`);
+      exigir(controlExtra?.valor === '15' && controlExtra.opciones.some((o) => o.valor === '15'), `el tablero no trae los minutos extra (${JSON.stringify(controlExtra)})`);
+      r = await pedir('PUT', '/api/docente/tablero', { control: `${conDiagrama.id}:minutosExtra`, valor: '0' }, docente);
+      exigir(r.estado === 200, `el tablero no quitó los minutos extra (${r.estado} ${r.json?.error ?? ''})`);
+      // Las salidas de la pestaña: la hora la pone el servidor; una de menos de 2 s no se anota.
+      const salida = (evento, tipo) => pedir('POST', '/api/salida', { alumno: otro, evaluacion: conDiagrama.id, parte: 'practica', evento, tipo });
+      r = await salida('salio', 'ventana');
+      exigir(r.estado === 200 && r.json?.anotada === true, `api/salida respondió ${r.estado} ${r.json?.error ?? JSON.stringify(r.json)}`);
+      r = await salida('salio', 'pestana');
+      exigir(r.json?.anotada === false, 'api/salida anotó dos salidas seguidas sin un regreso');
+      r = await salida('volvio');
+      r = await pedir('GET', `/api/docente/detalle?evaluacion=${conDiagrama.id}&alumno=${otro.id}`, undefined, docente);
+      exigir(r.json?.practica?.salidasLista?.length === 0, `una salida de menos de 2 s quedó anotada (${JSON.stringify(r.json?.practica?.salidasLista)})`);
+      r = await salida('salio', 'pestana');
+      r = await pedir('POST', '/api/salida', { alumno: otro, evaluacion: conDiagrama.id, parte: 'practica', evento: 'otro' });
+      exigir(r.estado === 400, `api/salida con un evento raro respondió ${r.estado} (debía ser 400)`);
+      r = await pedir('GET', `/api/docente/detalle?evaluacion=${conDiagrama.id}&alumno=${otro.id}`, undefined, docente);
+      const salidas = r.json?.practica?.salidasLista ?? [];
+      exigir(salidas.length === 1 && salidas[0].volvio === null && salidas[0].tipo === 'pestana', `el detalle no trae la salida abierta (${JSON.stringify(salidas)})`);
+      const otros = r.json?.practica?.datosDeOtros ?? [];
+      exigir(otros.length === 1 && otros[0].nombre === victima.nombre && otros[0].que === 'el sufijo', `el detalle no avisa del sufijo de otro alumno en la cuenta (${JSON.stringify(otros)})`);
+      r = await pedir('GET', `/api/docente/resumen?evaluacion=${conDiagrama.id}&grupo=PRUEBA`, undefined, docente);
+      const filaOtro = r.json?.alumnos?.find((a) => a.id === otro.id);
+      exigir(filaOtro?.practica?.avisoCopia?.[0]?.nombre === victima.nombre && filaOtro.practica.salidas?.veces === 1, `la tabla del panel no trae los avisos (${JSON.stringify(filaOtro?.practica)})`);
+      exigir(!r.json?.alumnos?.find((a) => a.id === victima.id)?.practica?.avisoCopia?.length, 'la tabla avisa de copia a quien no tiene datos ajenos');
       r = await pedir('GET', reporte, undefined, docente);
       exigir(r.estado === 200 && r.crudo.includes('class="arq-svg"') && r.crudo.includes('No entregó.'), 'el reporte no trae el diagrama de la última copia de quien no ha entregado');
+      exigir(r.crudo.includes('Bitácora de la consola') && r.crudo.includes('su última copia guardada'), 'el reporte no trae la bitácora de la última copia');
       r = await pedir('POST', '/api/practica/entregar', { alumno: otro, evaluacion: conDiagrama.id, estado });
       exigir(r.estado === 201, `api/practica/entregar respondió ${r.estado} ${r.json?.error ?? ''}`);
+      r = await salida('volvio');
+      exigir(r.json?.anotada === false, 'api/salida siguió anotando después de la entrega');
+      r = await pedir('GET', reporte, undefined, docente);
+      exigir(
+        ['Avisos de integridad', 'Datos de otro alumno en su cuenta', victima.nombre, 'no volvió', 'Bitácora de la consola', 'la cuenta que entregó'].every((t) => r.crudo.includes(t)),
+        'el reporte de la entrega no trae los avisos (salidas y datos de otro alumno) o la bitácora'
+      );
+      r = await pedir('GET', `/api/docente/datos.csv?evaluacion=${conDiagrama.id}&grupo=PRUEBA`, undefined, docente);
+      const filaCsv = r.crudo.split('\n').find((l) => l.includes(otro.nombre)) ?? '';
+      exigir(r.crudo.includes('salidas_de_la_pestana') && filaCsv.includes(victima.nombre), 'el CSV no trae las salidas o los datos de otro alumno');
       r = await pedir('GET', reporte, undefined, docente);
       const listas = r.crudo.match(/(\d+) de (\d+) piezas listas/);
       exigir(

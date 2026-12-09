@@ -185,9 +185,23 @@ abre ese laboratorio con la tabla en vivo de siempre.
 5. En el panel ves en vivo:
    - quién empezó y quién entregó;
    - cuántas tareas lleva cada alumno;
-   - su consola en modo de solo lectura, con su bitácora.
+   - su consola en modo de solo lectura, con su bitácora;
+   - **avisos de posible copia** junto a su nombre (desde el 8 de diciembre
+     de 2026): en rojo, si en su cuenta aparecen el sufijo, la matrícula, la IP
+     de casa o el número de cuenta de **otro alumno**; en gris o naranja,
+     cuántas veces salió de la pestaña y cuánto tiempo estuvo fuera (en
+     exámenes y simulacros, salidas de 2 segundos o más, con la hora del
+     servidor; el alumno lo sabe desde las instrucciones). «Ver» → «Avisos»
+     dice dónde apareció cada dato y cuándo salió. Son indicios para revisar,
+     no pruebas (`src/integridad.js`).
 
    Puedes borrar una entrega para que el alumno repita.
+
+   **Minutos extra:** en el control de la evaluación, «+5», «+10», «−5» y
+   «Quitar» suman o restan minutos al reloj de **todos** los alumnos en vivo,
+   también de quien ya va a la mitad: les llegan en unos segundos con un aviso
+   y el reloj muestra «+N min». El tablero de la plataforma tiene la misma
+   lista. Como todo lo del panel, un reinicio de Render lo regresa a cero.
 
    En los **simulacros**, quien ya entregó una parte puede **repetirla para
    practicar** («Intentar de nuevo»), las veces que quiera y aunque la parte
@@ -206,7 +220,10 @@ abre ese laboratorio con la tabla en vivo de siempre.
    horizontal: la cuenta que entregó, con la marca de la rúbrica en cada pieza
    (Listo, Le falta algo, Falta), lo que configuró y, en rojo, dónde se corta
    el tráfico. Quien no entregó sale con el diagrama de su última copia
-   guardada, como referencia (`src/reporte-diagrama.js`).
+   guardada, como referencia (`src/reporte-diagrama.js`). Cada alumno lleva
+   también sus **avisos de integridad** (salidas de la pestaña y datos de otro
+   alumno en su cuenta) y la **bitácora completa** de su consola, y el resumen
+   del principio tiene una columna «Avisos».
 
 > En Render hay que definir `CLAVE_DOCENTE`. Con la clave por defecto
 > (`cambiame`), cualquiera podría entrar al panel y falsificar comprobantes.

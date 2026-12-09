@@ -87,8 +87,28 @@ let estado = { ...vacio(), ...leerArchivo(ARCHIVO, vacio) };
 let copias = leerArchivo(ARCHIVO_COPIAS, () => ({}));
 const nuevo = !fs.existsSync(ARCHIVO);
 
-const guardar = () => escribirArchivo(ARCHIVO, estado);
+let esperaEstado = null;
+const guardar = () => {
+  clearTimeout(esperaEstado);
+  esperaEstado = null;
+  escribirArchivo(ARCHIVO, estado);
+};
 if (nuevo) guardar(); // así la generación queda fija desde el arranque
+
+// Lo que llega seguido y no es grave perder unos segundos (las salidas de la
+// pestaña) se escribe como mucho cada 3 s; cualquier guardar() lo lleva antes.
+function guardarPronto() {
+  if (esperaEstado) return;
+  esperaEstado = setTimeout(() => {
+    esperaEstado = null;
+    try {
+      escribirArchivo(ARCHIVO, estado);
+    } catch (e) {
+      console.error('No pude guardar las salidas de la pestaña:', e.message);
+    }
+  }, ESPERA_COPIAS_MS);
+  esperaEstado.unref?.();
+}
 
 let esperaCopias = null;
 function guardarCopiasPronto() {
@@ -126,8 +146,14 @@ function evaluacion(evId) {
   e.inicios ??= { teoria: {}, practica: {} };
   e.entregas ??= { teoria: {}, practica: {} };
   e.asistente ??= {};
+  e.salidas ??= { teoria: {}, practica: {} };
   return e;
 }
+
+// Una salida más corta que esto es ruido (un aviso del sistema, un clic en la
+// barra del navegador): no se anota. Y nadie llena la memoria con salidas.
+const SALIDA_MINIMA_MS = 2000;
+const MAX_SALIDAS = 300;
 
 /** Lo de este alumno o, si entró desde otro equipo, lo de otro registro suyo. */
 function delAlumno(mapa, alumno) {
@@ -165,7 +191,11 @@ export const almacen = {
     return alumno;
   },
 
-  /** Abierta/cerrada, retroalimentación, autorrevisión y asistente, con sus valores de arranque. */
+  /**
+   * Abierta/cerrada, retroalimentación, autorrevisión, asistente y minutos
+   * extra, con sus valores de arranque. Los minutos extra se suman al reloj de
+   * todos los alumnos de esa evaluación (8 de diciembre de 2026).
+   */
   config(evId) {
     // Un id que ya no está en el registro (una evaluación que se quitó) no
     // truena: se trata como cerrada y con la retro completa.
@@ -176,17 +206,19 @@ export const almacen = {
       practica: { abierta: e?.practica?.abierta ?? Boolean(ev?.abierta?.practica) },
       retro: e?.retro ?? ev?.retro ?? 'completa',
       autorrevision: e?.autorrevision ?? Boolean(ev?.autorrevision),
-      asistente: e?.asistente?.activo ?? Boolean(ev?.asistente)
+      asistente: e?.asistente?.activo ?? Boolean(ev?.asistente),
+      minutosExtra: Number.isInteger(e?.minutosExtra) ? e.minutosExtra : 0
     };
   },
 
-  configurar(evId, { teoria, practica, retro, autorrevision, asistente }) {
+  configurar(evId, { teoria, practica, retro, autorrevision, asistente, minutosExtra }) {
     const e = evaluacion(evId);
     if (typeof teoria === 'boolean') e.teoria.abierta = teoria;
     if (typeof practica === 'boolean') e.practica.abierta = practica;
     if (retro !== undefined) e.retro = retro;
     if (typeof autorrevision === 'boolean') e.autorrevision = autorrevision;
     if (typeof asistente === 'boolean') e.asistente.activo = asistente;
+    if (Number.isInteger(minutosExtra)) e.minutosExtra = minutosExtra;
     guardar();
     return this.config(evId);
   },
@@ -248,6 +280,35 @@ export const almacen = {
     c.mensajes.push(...mensajes);
     guardar();
     return c.mensajes;
+  },
+
+  /**
+   * Cuándo salió el alumno de la pestaña de esa parte y cuándo volvió, con la
+   * hora del servidor: [{ salio, volvio, ms, tipo }]. `tipo` es 'pestana' (se
+   * fue a otra pestaña o minimizó) o 'ventana' (pasó a otra ventana o app).
+   * Una salida sin `volvio` sigue abierta: cerró la pestaña o no ha vuelto.
+   */
+  salidasDe: (alumno, evId, parte) => delAlumno(estado.evaluaciones[evId]?.salidas?.[parte], alumno)?.lista ?? [],
+
+  anotarSalida(alumno, evId, parte, evento, tipo = 'pestana') {
+    const e = evaluacion(evId);
+    const registro = delAlumno(e.salidas[parte], alumno) ?? (e.salidas[parte][alumno.id] = { llave: llave(alumno), lista: [] });
+    const lista = registro.lista;
+    const ultima = lista.at(-1);
+    const abierta = ultima && !ultima.volvio;
+    const ahora = new Date();
+    if (evento === 'salio') {
+      if (abierta) return false; // ya estaba fuera (la pestaña y la ventana avisan las dos)
+      lista.push({ salio: ahora.toISOString(), volvio: null, ms: null, tipo });
+      if (lista.length > MAX_SALIDAS) lista.splice(0, lista.length - MAX_SALIDAS);
+    } else {
+      if (!abierta) return false;
+      const ms = ahora - new Date(ultima.salio);
+      if (ms < SALIDA_MINIMA_MS) lista.pop();
+      else Object.assign(ultima, { volvio: ahora.toISOString(), ms });
+    }
+    guardarPronto();
+    return true;
   },
 
   /** La copia más reciente del laboratorio del alumno (de cualquiera de sus equipos). */

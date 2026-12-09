@@ -491,6 +491,9 @@ a.idea:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--nar
 .reloj strong { font-family: var(--mono); }
 .reloj--poco { background: var(--naranja); color: var(--marino); }
 .reloj--fuera { background: #ffd8d2; color: var(--rojo-texto); }
+/* Los minutos que agregó el docente en vivo. */
+.reloj__extra { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: rgb(255 255 255 / .18); font-size: .76rem; font-weight: 700; }
+.reloj--poco .reloj__extra, .reloj--fuera .reloj__extra { background: rgb(0 0 0 / .1); }
 
 .aviso-cierre {
   display: flex;
@@ -1294,6 +1297,17 @@ body.modo-lab { overflow: hidden; background: var(--marino); }
 .estado-celda--debil { color: var(--rojo-texto); background: var(--rojo-suave); }
 .punto-activo { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--linea); vertical-align: 1px; }
 .punto-activo--si { background: #16a34a; box-shadow: 0 0 0 3px #bbf7d0; }
+/* Los avisos de posible copia junto al nombre del alumno (panel docente). */
+.insignia { display: inline-flex; gap: 4px; align-items: center; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--papel-hondo); color: var(--gris); font-size: .76rem; font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+.insignia .icono { width: 13px; height: 13px; }
+.insignia--media { background: var(--naranja-suave); color: var(--marino); }
+.insignia--mal { background: var(--rojo-suave); color: var(--rojo-texto); }
+.segmentado button:disabled { opacity: .45; cursor: not-allowed; }
+.avisos-copia { display: grid; gap: 10px; margin: 0 0 18px; padding: 0; list-style: none; }
+.avisos-copia li { padding: 10px 12px; border-left: 4px solid var(--rojo); border-radius: 8px; background: var(--rojo-suave); }
+.avisos-copia p { margin: 0 0 4px; }
+.avisos-copia code { overflow-wrap: anywhere; }
+.avisos__titulo { margin: 18px 0 6px; font-size: 1rem; }
 
 .rejilla-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
 .barra-panel { display: grid; grid-template-columns: minmax(0, 1fr) 4.4em; gap: 4px 12px; align-items: center; margin-bottom: 10px; font-size: .92rem; }

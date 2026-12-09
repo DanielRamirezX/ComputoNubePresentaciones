@@ -177,8 +177,12 @@ function elegirJson() {
     const entrada = document.createElement('input');
     entrada.type = 'file';
     entrada.accept = '.json,application/json';
-    entrada.addEventListener('cancel', () => resolve(null));
+    entrada.addEventListener('cancel', () => {
+      eligiendoArchivo = false;
+      resolve(null);
+    });
     entrada.addEventListener('change', async () => {
+      eligiendoArchivo = false;
       const archivo = entrada.files?.[0];
       if (!archivo) return resolve(null);
       if (archivo.size > LIMITE_ARCHIVO) {
@@ -192,6 +196,8 @@ function elegirJson() {
         resolve(null);
       }
     });
+    // El selector del sistema le quita el foco a la ventana: no es una salida de la pestaña.
+    eligiendoArchivo = true;
     entrada.click();
   });
 }
@@ -363,6 +369,8 @@ async function pintar() {
   for (const f of alSalir) f();
   alSalir = [];
   alLatido = null;
+  // Fuera de la teórica o del laboratorio no se anotan salidas (si vuelve a entrar, se reanuda).
+  vigilante?.detener();
   document.body.classList.remove('modo-lab');
   window.scrollTo(0, 0);
 
@@ -817,20 +825,36 @@ function vistaError(ev, mensaje) {
   document.getElementById('btn-reintentar').addEventListener('click', pintar);
 }
 
-/** El reloj: solo avisa, nunca corta. */
-function reloj(elemento, inicioIso, minutos, alAvisar) {
-  const fin = Date.parse(inicioIso) + minutos * 60000;
-  let avisado5 = false;
-  let avisado0 = false;
+/**
+ * El reloj: solo avisa, nunca corta. `extra` da los minutos que agregó el
+ * docente en vivo (8 de diciembre de 2026): se suman cada segundo, así que el
+ * reloj se mueve en cuanto llegan con el latido.
+ */
+function reloj(elemento, inicioIso, minutos, alAvisar, extra = () => 0) {
+  const finDe = () => Date.parse(inicioIso) + (minutos + (extra() || 0)) * 60000;
+  let fin = finDe();
+  // Si al abrir ya faltaba poco, no se avisa de golpe con un globo: se ve en el reloj.
+  let avisado5 = fin - ahora() <= 300000;
+  let avisado0 = fin - ahora() <= 0;
   const pintarReloj = () => {
     if (!elemento.isConnected) return;
+    const nuevo = finDe();
+    if (nuevo !== fin) {
+      // El docente movió la hora de cierre: los avisos valen desde la nueva.
+      fin = nuevo;
+      avisado5 = fin - ahora() <= 300000;
+      avisado0 = fin - ahora() <= 0;
+    }
     const quedan = Math.round((fin - ahora()) / 1000);
     const m = Math.floor(Math.abs(quedan) / 60);
     const s = String(Math.abs(quedan) % 60).padStart(2, '0');
+    const mas = extra() || 0;
     elemento.classList.toggle('reloj--poco', quedan <= 300 && quedan > 0);
     elemento.classList.toggle('reloj--fuera', quedan <= 0);
-    elemento.innerHTML = `${icono('i-reloj')}<span>${quedan > 0 ? `Te quedan <strong>${m}:${s}</strong>` : `Tiempo cumplido · <strong>+${m}:${s}</strong>`}</span>`;
-    elemento.setAttribute('aria-label', quedan > 0 ? `Te quedan ${m} minutos` : 'Se acabó el tiempo sugerido');
+    elemento.innerHTML = `${icono('i-reloj')}<span>${quedan > 0 ? `Te quedan <strong>${m}:${s}</strong>` : `Tiempo cumplido · <strong>+${m}:${s}</strong>`}${
+      mas ? ` <small class="reloj__extra" title="Minutos que agregó tu docente">+${mas} min</small>` : ''
+    }</span>`;
+    elemento.setAttribute('aria-label', `${quedan > 0 ? `Te quedan ${m} minutos` : 'Se acabó el tiempo sugerido'}${mas ? `, con ${mas} minutos extra de tu docente` : ''}`);
     if (quedan <= 300 && quedan > 0 && !avisado5) {
       avisado5 = true;
       alAvisar?.('Quedan 5 minutos. Ve revisando para entregar.');
@@ -842,11 +866,90 @@ function reloj(elemento, inicioIso, minutos, alAvisar) {
   };
   pintarReloj();
   const t = setInterval(pintarReloj, 1000);
-  // Si al abrir ya faltaba poco, no se avisa de golpe con un globo: se ve en el reloj.
-  if (fin - ahora() <= 300000) avisado5 = true;
-  if (fin - ahora() <= 0) avisado0 = true;
   alSalir.push(() => clearInterval(t));
 }
+
+/** Un globo cuando el docente cambia los minutos extra. Devuelve el valor nuevo. */
+function avisarExtra(antes, ahora_) {
+  if (!Number.isInteger(ahora_) || ahora_ === antes) return antes;
+  if (ahora_ > antes) aviso(`Tu docente agregó ${ahora_ - antes} minutos al reloj.`, 'reloj', 7000);
+  else aviso(ahora_ ? `Tu docente ajustó el reloj: ahora tienes ${ahora_} minutos extra.` : 'Tu docente quitó los minutos extra del reloj.', 'reloj', 7000);
+  return ahora_;
+}
+
+/* --------------------------------------------- salidas de la pestaña */
+
+// En los exámenes y simulacros (8 de diciembre de 2026) se avisa al servidor
+// cuando el alumno deja la pestaña de su teórica o su laboratorio, y cuando
+// vuelve; el servidor pone la hora y no anota salidas de menos de 2 s. El
+// alumno lo sabe desde las instrucciones. Es un indicio para el docente.
+const conSalidas = (ev) => ['evaluacion', 'simulacro', 'teorico', 'final'].includes(tipoDe(ev));
+let vigilante = null;
+let eligiendoArchivo = false; // el selector de archivos del sistema quita el foco: no es una salida
+
+function vigilarSalidas(ev, parte) {
+  if (!conSalidas(ev)) return;
+  if (vigilante?.evId === ev.id && vigilante.parte === parte) return;
+  vigilante?.detener();
+  let fuera = false;
+  let espera = null;
+  const mandar = (evento, tipo) => {
+    const texto = JSON.stringify({ alumno: perfil, evaluacion: ev.id, parte, evento, tipo });
+    let ok = false;
+    try {
+      // Con la pestaña oculta o cerrándose, solo sendBeacon llega seguro.
+      ok = navigator.sendBeacon?.('api/salida', new Blob([texto], { type: 'text/plain' })) ?? false;
+    } catch {
+      ok = false;
+    }
+    if (!ok) fetch('api/salida', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: texto, keepalive: true }).catch(() => {});
+  };
+  const salio = (tipo) => {
+    if (fuera) return;
+    fuera = true;
+    mandar('salio', tipo);
+  };
+  const volvio = () => {
+    if (!fuera) return;
+    fuera = false;
+    mandar('volvio');
+  };
+  const alVisibilidad = () => (document.visibilityState === 'hidden' ? salio('pestana') : volvio());
+  const alPerderFoco = () => {
+    clearTimeout(espera);
+    // Al hacer clic en la página simulada de la consola (un iframe) la ventana
+    // pierde el foco pero el documento no: se espera un momento y se pregunta.
+    espera = setTimeout(() => {
+      if (!eligiendoArchivo && !document.hasFocus() && document.visibilityState === 'visible') salio('ventana');
+    }, 400);
+  };
+  const alFoco = () => {
+    clearTimeout(espera);
+    eligiendoArchivo = false;
+    if (document.visibilityState === 'visible') volvio();
+  };
+  document.addEventListener('visibilitychange', alVisibilidad);
+  window.addEventListener('blur', alPerderFoco);
+  window.addEventListener('focus', alFoco);
+  // Si regresa después de cerrar la pestaña, se cierra la salida que quedó abierta.
+  fuera = true;
+  volvio();
+  vigilante = {
+    evId: ev.id,
+    parte,
+    detener() {
+      clearTimeout(espera);
+      document.removeEventListener('visibilitychange', alVisibilidad);
+      window.removeEventListener('blur', alPerderFoco);
+      window.removeEventListener('focus', alFoco);
+      if (vigilante === this) vigilante = null;
+    }
+  };
+}
+
+/** El renglón de las instrucciones que le dice al alumno que se anotan sus salidas. */
+const renglonSalidas = (ev) =>
+  conSalidas(ev) ? '<li>Mientras lo haces se anota <strong>cuándo sales de esta pestaña o de la ventana</strong> y por cuánto tiempo. Tu docente lo ve.</li>' : '';
 
 /* ------------------------------------------------------------- teórica */
 
@@ -879,8 +982,9 @@ function instruccionesTeoria(ev) {
           Number.isInteger(porCaso) ? `cada uno con <strong>${porCaso} preguntas</strong> de opción múltiple: ${preguntas} en total` : `con <strong>${preguntas} preguntas</strong> de opción múltiple en total`
         }.</li>
         <li>Arriba de cada grupo de preguntas está la historia del caso. Léela con calma: las respuestas salen de ahí.</li>
-        <li>Tienes <strong>${minutos} minutos</strong>. El reloj solo te avisa: no se corta nada.</li>
+        <li>Tienes <strong>${minutos} minutos</strong>${ev.minutosExtra ? ` y <strong>${ev.minutosExtra} extra</strong> que te dio tu docente` : ''}. El reloj solo te avisa: no se corta nada.</li>
         <li>Puedes moverte entre casos y cambiar respuestas. Se guardan en este equipo mientras contestas.</li>
+        ${renglonSalidas(ev)}
         <li>Al final revisas todo y entregas. ${
           tipoDe(ev) === 'teorico'
             ? '<strong>Se entrega una sola vez y esa entrega es la que ve tu docente</strong>; después puedes repetirlo para practicar.'
@@ -937,6 +1041,8 @@ function teoriaAbierta(ev, datos, { intento = false } = {}) {
     estado.semilla ??= nuevoId();
   }
   const inicio = intento ? estado.inicio : datos.inicio;
+  // Los minutos que agregó el docente en vivo (en un intento de práctica, no).
+  let minutosExtra = intento ? 0 : Number.isInteger(datos.minutosExtra) ? datos.minutosExtra : 0;
   // Si cambió el banco, se descartan respuestas que ya no existen.
   const ids = new Set(preguntas.map((q) => q.id));
   for (const id of Object.keys(estado.respuestas)) if (!ids.has(id)) delete estado.respuestas[id];
@@ -997,7 +1103,7 @@ function teoriaAbierta(ev, datos, { intento = false } = {}) {
     window.scrollTo(0, 0);
     if (estado.fase === 'revision') revision();
     else caso(enfocar);
-    reloj(document.getElementById('reloj'), inicio, minutos, (t) => aviso(t, 'reloj'));
+    reloj(document.getElementById('reloj'), inicio, minutos, (t) => aviso(t, 'reloj'), () => minutosExtra);
   }
 
   function caso(enfocar) {
@@ -1208,14 +1314,19 @@ function teoriaAbierta(ev, datos, { intento = false } = {}) {
   }
 
   // En un intento ya hay entrega y no importa si la parte se cierra: nada que vigilar.
-  if (!intento) alLatido = (s) => {
-    const p = s.evaluaciones.find((x) => x.id === ev.id)?.partes.teoria;
-    if (!p) return;
-    if (p.entrega) return pintar(); // entregó desde otro equipo
-    cerradaAviso = p.estado !== 'abierta';
-    const el = document.getElementById('aviso-cierre');
-    if (el) el.hidden = !cerradaAviso;
-  };
+  if (!intento) {
+    alLatido = (s) => {
+      const delServidor = s.evaluaciones.find((x) => x.id === ev.id);
+      const p = delServidor?.partes.teoria;
+      if (!p) return;
+      if (p.entrega) return pintar(); // entregó desde otro equipo
+      cerradaAviso = p.estado !== 'abierta';
+      const el = document.getElementById('aviso-cierre');
+      if (el) el.hidden = !cerradaAviso;
+      minutosExtra = avisarExtra(minutosExtra, delServidor.minutosExtra);
+    };
+    vigilarSalidas(ev, 'teoria');
+  }
 
   mostrar();
 }
@@ -1444,8 +1555,9 @@ function instruccionesPractica(ev, LAB, labs) {
         <li>Vas a trabajar en una <strong>consola de AWS simulada</strong>: se ve y se usa como la real, pero no cuesta nada y no necesita internet.</li>
         <li>Junto a la consola tienes el <strong>caso</strong>, tus <strong>tareas</strong> con sus puntos y <strong>tus datos</strong> (tu sufijo, tu IP…). Son distintos a los de tu vecino.</li>
         ${typeof LAB.arquitectura === 'function' ? '<li>Con el botón <strong>«Arquitectura»</strong> ves el diagrama de lo que vas a montar y qué llevas.</li>' : ''}
-        <li>Tienes un máximo de <strong>${LAB.minutos || 60} minutos</strong>. El reloj solo avisa.</li>
+        <li>Tienes un máximo de <strong>${LAB.minutos || 60} minutos</strong>${ev.minutosExtra ? ` y <strong>${ev.minutosExtra} extra</strong> que te dio tu docente` : ''}. El reloj solo avisa.</li>
         <li>Todo lo que haces se guarda solo, en este equipo y en el servidor.</li>
+        ${renglonSalidas(ev)}
         ${conAvance ? '<li>¿No terminas hoy? Antes de irte pulsa <strong>«Descargar mi avance»</strong>: te llevas un archivo y la próxima vez lo cargas para <strong>seguir donde te quedaste</strong>, aunque sea en otro equipo.</li>' : ''}
         ${tipoDe(ev) !== 'evaluacion' && !simulacro && LAB.pistas ? '<li>Cada tarea trae una pista <strong>«¿Dónde se hace?»</strong> por si no sabes por dónde empezar. Ábrela solo si la necesitas.</li>' : ''}
         ${ev.autorrevision ? renglonRevisar : ''}
@@ -1557,6 +1669,8 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
   // El asistente de IA: solo en la entrega oficial (en un intento ya no hay límite que cuidar).
   const asistente = intento ? null : datosServidor.asistente ?? null;
   let conAsistente = Boolean(asistente?.activo);
+  // Los minutos que agregó el docente en vivo (en un intento de práctica, no).
+  let minutosExtra = intento ? 0 : Number.isInteger(datosServidor.minutosExtra) ? datosServidor.minutosExtra : 0;
 
   // ¿Con qué cuenta se arranca? La más avanzada entre la de este equipo y la
   // copia del servidor (cuenta por número de cambios, no por reloj: los relojes
@@ -1939,6 +2053,7 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
       textoGuardado(`Guardado ${hora(new Date().toISOString())}`, 'lab__guardado--bien');
       actualizarAutorrevision(r.autorrevision);
       actualizarAsistente(r.asistente);
+      minutosExtra = avisarExtra(minutosExtra, r.minutosExtra);
     } catch {
       textoGuardado('Sin conexión · guardado en este equipo', 'lab__guardado--mal');
     } finally {
@@ -2013,7 +2128,8 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
     document.body.classList.remove('modo-lab');
   });
 
-  reloj($('reloj'), inicio, LAB.minutos || 60, (t) => aviso(t, 'reloj'));
+  reloj($('reloj'), inicio, LAB.minutos || 60, (t) => aviso(t, 'reloj'), () => minutosExtra);
+  if (!intento) vigilarSalidas(ev, 'practica');
   // Tras recargar, la hora de la última copia que tiene el servidor (si la trae).
   const alDia = enServidor && rev === (enServidor.rev ?? 0);
   textoGuardado(alDia ? (enServidor.hora ? `Guardado ${hora(enServidor.hora)}` : 'Guardado') : '');
@@ -2300,6 +2416,7 @@ function laboratorio(ev, LAB, { datosAlumno }, datosServidor, montarConsola, { i
     $('aviso-cierre').hidden = p.partes.practica?.estado === 'abierta';
     actualizarAutorrevision(p.autorrevision);
     actualizarAsistente(p.asistente);
+    minutosExtra = avisarExtra(minutosExtra, p.minutosExtra);
     if (pendiente && !espera) enviarCopia();
   };
 }
